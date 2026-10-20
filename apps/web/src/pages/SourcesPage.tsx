@@ -5,6 +5,7 @@ import { Link } from "react-router";
 import { describeError } from "../api/client";
 import { useCreateSource, useCurrentAgent, useSources } from "../api/hooks";
 import type { SourceSummary } from "../api/types";
+import { AskPanel } from "../components/AskPanel";
 import { Badge } from "../components/Badge";
 import { JobProgress } from "../components/JobProgress";
 import { SourceActions } from "../components/SourceActions";
@@ -22,6 +23,7 @@ export function SourcesPage() {
       {sources.isError && <p className="error">{describeError(sources.error)}</p>}
       {sources.data && sources.data.items.length === 0 && <p className="muted">No sources yet. Add a website above.</p>}
       {sources.data?.items.map((source) => <SourceRow key={source.id} source={source} />)}
+      <AskPanel agentId={agent?.id} />
     </section>
   );
 }

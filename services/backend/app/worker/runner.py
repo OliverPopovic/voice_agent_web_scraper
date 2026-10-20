@@ -15,9 +15,12 @@ from sqlalchemy import func, select, update
 
 from app.config import CHUNKER_VERSION, EXTRACTION_VERSION, Settings
 from app.db import session_scope
+from app.errors import AppError
 from app.models import IndexProfile, IngestionJob, Page, Source, SourceVersion, empty_counters
 from app.providers.robots import RobotsPolicy, fetch_robots
 from app.services import jobs as job_service
+from app.services.embedding_index import embed_version
+from app.services.indexing import build_chunks, chunk_warnings
 from app.services.ingestion import CrawlConfig, CrawlStopped, Fetcher, PageRecord, SiteCrawler
 from app.services.publishing import abandon_version, evaluate_publication, publish_version
 
@@ -253,6 +256,7 @@ async def execute_job(
         if signals.should_stop():
             raise CrawlStopped()
 
+        # Decide first: a refresh that cannot be published never pays for chunking/embedding.
         decision = evaluate_publication(summary, prepared.previous_pages)
         if not decision.publish:
             progress.flush(counters)
@@ -260,6 +264,20 @@ async def execute_job(
                     error_summary=decision.error_summary, counters=counters, warnings=decision.warnings)
             logger.info("job failed", extra={**log_extra, "error_code": decision.error_code})
             return "failed"
+
+        progress.flush(counters, stage="chunking")
+        chunk_summary = build_chunks(prepared.version_id, prepared.source_name, settings)
+        decision.warnings.extend(chunk_warnings(chunk_summary))
+        summary.coverage["chunks"] = chunk_summary["chunks"]
+        if signals.should_stop():
+            raise CrawlStopped()
+
+        progress.flush(counters, stage="indexing")
+        if prepared.profile_provider == "openai":
+            usage = await embed_version(prepared.version_id, prepared.profile_key, settings, signals.should_stop)
+            job_service.update_progress(job_id, worker_id, usage={"embeddings": usage})
+        if signals.should_stop():
+            raise CrawlStopped()
 
         progress.flush(counters, stage="publishing")
         with session_scope() as session:
@@ -276,6 +294,12 @@ async def execute_job(
                 error_summary="The source was deleted or the job cancelled.", counters=counters)
         logger.info("job cancelled", extra=log_extra)
         return "cancelled"
+    except AppError as exc:
+        # Operational failures (e.g. OPENAI_NOT_CONFIGURED, PROVIDER_RATE_LIMITED) keep their code.
+        logger.warning("job failed with operational error", extra={**log_extra, "error_code": exc.code})
+        _finish(job_id, "failed", version_id=prepared.version_id, error_code=exc.code,
+                error_summary=exc.message, counters=counters)
+        return "failed"
     except Exception as exc:
         logger.exception("job crashed", extra=log_extra)
         _finish(job_id, "failed", version_id=prepared.version_id, error_code="INTERNAL_ERROR",

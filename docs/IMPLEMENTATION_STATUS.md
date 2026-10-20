@@ -101,3 +101,54 @@ previous version; refresh with 410 retires the page.
 treated as "no robots file". Per-host rate limiting assumes one host per job (true by design).
 
 **Next:** Milestone 2 — chunking, versions with passages, lexical retrieval and mock chat.
+
+---
+
+## Milestone 2 — Chunking and offline retrieval — DONE
+
+**Objective:** structure-aware passages, versioned publication with passages, lexical index,
+inspectable passages, and mock extractive chat with citations.
+
+**Changes**
+- `services/chunking.py` (chunker-v1): heading tree, FAQ/question detection, parents grouped by
+  H1/H2 and split above 1,200 tokens, children ≤ 450 tokens measured on the final
+  `prefix + "\n\n" + body`, sentence overlap ≤ 40 tokens for long prose only, tables split by row
+  groups with header/units/footnotes repeated (oversize rows flagged), lists split with the lead-in
+  repeated. `services/tokens.py` (cl100k_base).
+- Worker stages `chunking` and `indexing` (embeddings only for the live profile) run after the
+  publication decision, so failed refreshes never pay for them.
+- `services/search.py`: snapshot of active versions per message, lexical search (`simple` config,
+  OR of query lexemes, query-side stopwords), exact pgvector branch, RRF k=60, dedupe, ≤ 6
+  children, parent expansion within 4,000 tokens, labels after expansion. Both SQL branches filter
+  by agent, enabled/non-deleted source, snapshot version, published status and profile.
+- `services/citations.py` (server validation), `providers/mock_responder.py` (extractive +
+  fixture-only scripted), `services/rewrite.py`, `services/answer.py`, `services/chat.py`,
+  chat API (`/agents/{id}/conversations`, `/conversations/{id}/messages`), admin traces.
+- Implemented ahead of milestone 3 (tested there): OpenAI generation/rewrite/embedding adapters,
+  conversation token ownership, deduplicated sends, in-flight 409, knowledge-changed re-check.
+- UI: customer `/chat` (separate layout without admin navigation/status; persistent mock label),
+  admin "Ask the knowledge base" panel, chunk inspector, Conversations & traces list and trace view.
+
+**Verification (commands run, results observed)**
+
+| Command | Result |
+|---|---|
+| `uv run pytest tests/unit -q` (host) | 112 passed |
+| `python scripts/dev.py test-backend` | 167 passed |
+| `python scripts/dev.py test-web` | typecheck + 19 tests passed |
+| `python scripts/dev.py reset --yes`, `demo`, import via API, 9 demo questions via API (scratch script) | import published v1 (18 pages); answers in ~25–200 ms with citations; insurance → `insufficient_evidence` (scripted); booking → no booking claim, cites `/booking`; "weekend hours" → `needs_clarification`; "And Sundays?" after a Central question → `Central branch: Sunday: closed [S1]` |
+| Headless Playwright on `/chat`, Ask panel and trace view | rendered, no console errors; chat page shows no admin navigation |
+
+**Gate evidence (tests/unit/test_chunking.py, tests/integration/test_retrieval_chat.py):** known
+passages retrieved (Central hours, prices table with `Price (EUR)`); citations resolve to stored
+chunks of the snapshot version; headings in prefixes; agent B's content is invisible to agent A
+even with a forged snapshot (SQL filter); disabled/deleted sources excluded from SQL; mock label in
+every mock answer and `mode: "mock"` in every response.
+
+**Limitations (honest):** mock answers quote passages; they are not evidence of real answer
+quality. Lexical retrieval has no synonyms or semantics (e.g. "weekend" does not match
+"Saturday"); the scripted fixture replies cover the demo's ambiguous/insurance/booking questions
+in mock mode only.
+
+**Next:** Milestone 3 — refresh UX, conversation failure handling, OpenAI adapter contract tests,
+hybrid search on real pgvector.

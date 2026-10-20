@@ -15,6 +15,7 @@ from app.config import get_settings
 from app.db import get_db
 from app.errors import not_found
 from app.models import Agent, Chunk, IngestionJob, Page, ParentSection, SourceVersion
+from app.services import chat as chat_service
 from app.services import sources as source_service
 from app.services.jobs import job_to_dict
 
@@ -164,6 +165,23 @@ def list_pages(
         "limit": limit,
         "offset": offset,
     }
+
+
+@router.get("/admin/agents/{agent_id}/messages")
+def recent_messages(
+    agent_id: uuid.UUID,
+    limit: int = Query(default=50, ge=1, le=200),
+    session: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Admin only: recent assistant replies for trace navigation."""
+    return chat_service.recent_messages(session, agent_id, limit)
+
+
+@router.get("/admin/messages/{message_id}/trace")
+def message_trace(message_id: uuid.UUID, session: Session = Depends(get_db)) -> dict[str, Any]:
+    """Admin only: observable inputs, retrieved evidence, versions, timings and provider metadata.
+    Never model reasoning."""
+    return chat_service.get_trace(session, message_id)
 
 
 @router.get("/pages/{page_id}/chunks")

@@ -102,6 +102,7 @@ table.data th { background: var(--bg); font-weight: 600; }
 .citation { border-left: 3px solid var(--accent); padding: 0.35rem 0.6rem; background: var(--bg); border-radius: 0 6px 6px 0; font-size: 0.86rem; }
 .citation-historical { border-left-color: var(--muted); }
 .citation .excerpt { color: var(--muted); margin-top: 0.2rem; white-space: pre-wrap; }
+.marker { font-size: 0.75rem; vertical-align: super; text-decoration: none; margin: 0 0.1rem; }
 .composer { display: grid; gap: 0.4rem; }
 .composer-actions { display: flex; align-items: center; gap: 0.6rem; }
 .pending { color: var(--muted); font-style: italic; }
