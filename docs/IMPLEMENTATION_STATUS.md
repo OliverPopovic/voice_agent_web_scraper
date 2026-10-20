@@ -9,8 +9,9 @@ Compose v5.1.4, Node 24.18 / npm 11.16 (host), uv 0.11.17. Backend Python runs i
 
 ## Overall status (2026-10-20)
 
-**Offline implementation complete. Live MVP not validated: live acceptance is "not run — awaiting
-credentials".**
+**Offline implementation complete and verified. Live checks run: the automated live gates are met.
+The required human review of the live answers is still pending, so the MVP is not yet declared
+fully validated.**
 
 | Milestone | Status |
 |---|---|
@@ -18,8 +19,8 @@ credentials".**
 | 1 Durable ingestion | Done, verified (incl. worker crash recovery) |
 | 2 Chunking + offline retrieval | Done, verified |
 | 3 Refresh, conversations, failure handling, OpenAI adapters (stubbed transport) | Done, verified |
-| 4 Live OpenAI activation | **Blocked: not run — awaiting credentials.** Tooling delivered (`smoke-live`, `eval-live`, `eval-scenarios --confirm`, `test-live`). |
-| 5 Packaging and handoff | Done, verified offline (see the fresh-environment run below) |
+| 4 Live OpenAI activation | **Run 2026-10-20.** Smoke check, live rebuild, 26-case live evaluation (recall@6 1.00, status 1.00, 0 fabricated URLs, p50/p95 1.9/3.5 s), 4/4 live scenarios, live tests, live e2e. **Human review pending.** |
+| 5 Packaging and handoff | Done, verified (fresh-environment offline run, plus the live runs above) |
 
 Completion checklist (handoff §15):
 
@@ -31,8 +32,8 @@ Completion checklist (handoff §15):
 - [x] Agent-scoped retrieval and conversation ownership.
 - [x] Explicit offline mode and working deterministic tests.
 - [x] OpenAI generation/embedding adapters implemented; secrets stay server-side. Contract-tested with a stubbed transport only.
-- [ ] Citation provenance validation **plus evaluated factual support**. Provenance validation is done; factual support needs the live run and human review.
-- [x] Live integration explicitly awaiting a key, with precise activation instructions (README "Enabling live OpenAI mode").
+- [ ] Citation provenance validation **plus evaluated factual support**. Provenance is validated, and 26/26 live answers are supported in an assistant review; **human confirmation pending**.
+- [x] Live integration tested: smoke, live rebuild, eval, scenarios, live tests and e2e (2026-10-20). Activation instructions are in README "Enabling live OpenAI mode".
 - [x] Reproducible setup, test commands, offline evaluation results and limitations.
 
 ---
@@ -233,28 +234,49 @@ behaviour. Live acceptance is milestone 4.
 
 ---
 
-## Milestone 4 — Live OpenAI activation — BLOCKED: not run — awaiting credentials
+## Milestone 4 — Live OpenAI activation — RUN 2026-10-20 (human review pending)
 
-No OpenAI API key was provided, and none was requested. No live call has been made. Nothing below
-claims real model quality.
+The user provided an API key on 2026-10-20 and asked for live mode. It was pasted into the chat,
+which was not requested. The key was stored only in the gitignored `.env`. Logs, reports and
+tracked files were checked afterwards and contain no part of it. **Because it appeared in a chat
+transcript, it should be rotated.** Live runs were bounded to the activation checklist.
 
-**Delivered (ready to run once a key is configured and live testing is authorized):**
+**Results (details in docs/EVALUATION.md):**
+
+| Command | Result |
+|---|---|
+| `python scripts/dev.py demo` with `AI_MODE=openai` | status: `mode=openai`, `key_configured=true`, existing mock-built source reported incompatible |
+| Chat before the rebuild | 503 `INDEX_PROFILE_MISMATCH` (no mock fallback) |
+| `python scripts/dev.py smoke-live --confirm` | embedding 1536 dims; `gpt-6-luna` completed, structured output valid, 2.1 s |
+| Refresh of the demo source in live mode | published the live profile in 36 s; 44 embeddings in 1 request through the egress proxy (worker → Smokescreen → api.openai.com) |
+| `python scripts/dev.py eval-live --confirm --max-cases 26` | 26 cases, 0 errors; recall@6 **1.00**; status accuracy **1.00**; facts pre-screen 26/26; fabricated URLs 0; p50/p95 **1.9 / 3.5 s**; 2 forbidden-claim flags, both false positives on negations |
+| `python scripts/dev.py eval-scenarios --confirm` | first run 3/4: `refresh-02` expectation was wrong (fact still on /prices). After correcting the scenario, **4/4** |
+| `python scripts/dev.py test-live` | 2 passed |
+| `python scripts/dev.py test-e2e` (live mode; test made mode-aware) | 1 passed (117.5 s) |
+
+**Still open:**
+- **Human review** of the 26 live answers (gate: ≥ 90 % factual correctness). The assistant's own
+  review found 26/26 correct.
+- **Key rotation**, since the key appeared in the chat.
+
+**Tooling delivered:**
 
 | Command | What it does |
 |---|---|
 | `python scripts/dev.py smoke-live --confirm` | One embedding and one short Responses generation. Prints model, usage and request IDs. Refuses to run without `AI_MODE=openai`, a key, `LIVE_TESTS_ENABLED=true` and `--confirm`. |
 | `python scripts/dev.py eval-live --confirm --max-cases 26` | Live evaluation through the chat pipeline. Needs the same opt-ins plus a case cap. |
 | `python scripts/dev.py eval-scenarios --confirm` | Refresh/deletion scenarios in live mode. Rebuilds the live profile, including embeddings. |
-| `python scripts/dev.py test-live` | `tests/live` (2 tiny calls). Verified to **skip** without a key: "2 skipped". |
+| `python scripts/dev.py test-live` | `tests/live` (2 tiny calls). Skips without a key ("2 skipped"); with the key: 2 passed. |
 
-**Key-activation checklist:** README → "Enabling live OpenAI mode" (steps 1–6). Live gates and the
-empty results table: docs/EVALUATION.md.
+**Key-activation checklist:** README → "Enabling live OpenAI mode" (steps 1–6).
 
-**Not verified until run:**
-- real model access for `gpt-6-luna` / `text-embedding-3-small` on the account;
-- real structured-output behaviour, answer quality, live latency and cost;
-- the egress-proxy path for the worker's embedding calls to `api.openai.com`. The worker reaches
-  OpenAI only through the proxy, and this is covered only by configuration so far.
+**Confirmed by the live runs:**
+- the account can use `gpt-6-luna` and `text-embedding-3-small`;
+- strict structured output works, with no invalid-output retries in 44 model-backed replies;
+- the worker's embedding calls go through the egress proxy;
+- embeddings for unchanged passages are reused across refreshes.
+
+Cost has not been measured from billing. Token counts are recorded in docs/EVALUATION.md.
 
 ---
 
@@ -298,7 +320,8 @@ sequence. Data volumes were deleted first; images came from the local build cach
 - Embedding dimensions are fixed at 1536 by the schema.
 - Robots.txt redirects are treated as "no robots file".
 - Credentials remain readable in the worker container's `/proc/1/environ` (DECISIONS D4).
-- Live mode is unvalidated (milestone 4).
+- Live answer quality is assistant-reviewed only, so human review is pending (milestone 4).
 
-**Next step:** configure `OPENAI_API_KEY` in `.env`, then follow README "Enabling live OpenAI mode",
-and run the bounded live checks and the human review.
+**Next steps:**
+1. Rotate the OpenAI key (it appeared in a chat transcript) and put the new one in `.env`.
+2. Have a person review the 26 live answers in `reports/eval-live-*.md`.

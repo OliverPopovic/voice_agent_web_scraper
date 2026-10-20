@@ -311,7 +311,14 @@ def run_scenarios(settings: Settings, state_dir: Path) -> list[dict[str, Any]]:
             body, error = _ask(scenario["question"], settings)
             answer = normalise((body or {}).get("answer") or "")
             record["answer"] = (body or {}).get("answer")
+            record["citations"] = [
+                {"url": c["url"], "version_sequence": c.get("version_sequence")} for c in (body or {}).get("citations", [])
+            ]
             record["error"] = error
+            if scenario.get("forbidden_citation_paths"):
+                cited_paths = {urlsplit(c["url"]).path.rstrip("/") for c in record["citations"]}
+                retired = {path.rstrip("/") for path in scenario["forbidden_citation_paths"]}
+                record["checks"]["retired_page_not_cited"] = not cited_paths & retired
             if "expect_error" in scenario:
                 record["checks"]["expected_error"] = error == scenario["expect_error"]
             else:

@@ -40,6 +40,17 @@ def set_scenario(name: str) -> None:
     (STATE_DIR / "scenario").write_text(name, encoding="utf-8")
 
 
+def server_mode() -> str:
+    _, status = api("/system/status")
+    return status["mode"]
+
+
+def expect_facts(locator, *facts: str) -> None:
+    """Live answers are worded by the model; check the facts rather than exact quoted lines."""
+    for fact in facts:
+        expect(locator).to_contain_text(fact, timeout=30_000)
+
+
 @pytest.fixture(scope="module")
 def browser() -> Browser:
     with sync_playwright() as playwright:
@@ -101,16 +112,21 @@ def test_offline_demo_flow(browser: Browser):
     expect(admin.get_by_test_id("chunk").first).to_contain_text("Embedding text (with prefix)")
     expect(admin.get_by_text("Northbridge Dental (e2e) > Opening hours > Central branch").first).to_be_visible()
 
-    # 3. Customer chat: separate experience, labelled offline, answer with evidence.
+    # 3. Customer chat: separate experience, labelled when offline, answer with evidence.
+    mode = server_mode()
     chat = browser.new_page(viewport={"width": 1100, "height": 1000})
     chat.goto(f"{BASE}/chat")
-    expect(chat.get_by_test_id("mock-banner")).to_have_text(
-        "Offline demo — scripted/extractive responses; no OpenAI calls."
-    )
+    if mode == "mock":
+        expect(chat.get_by_test_id("mock-banner")).to_have_text(
+            "Offline demo — scripted/extractive responses; no OpenAI calls."
+        )
+    else:
+        expect(chat.get_by_label("Message", exact=True)).to_be_enabled()
+        expect(chat.get_by_test_id("mock-banner")).to_have_count(0)
     expect(chat.get_by_text("Knowledge Sources")).to_have_count(0)  # no admin navigation
     ask(chat, "When does Central close on Friday?")
     answer = chat.get_by_test_id("assistant-answer").last
-    expect(answer).to_contain_text("08:00–20:00")
+    expect_facts(answer, "08:00–20:00" if mode == "mock" else "20:00")
     citation = answer.get_by_test_id("citation").first
     expect(citation.get_by_role("link", name="Opening hours")).to_have_attribute("href", "http://clinic.fixture.test/hours")
     expect(citation).to_contain_text("From website version 1")
@@ -123,7 +139,7 @@ def test_offline_demo_flow(browser: Browser):
     wait_for_status(admin, "Ready with warnings")
     ask(chat, "What are the Central branch's Saturday hours?")
     updated = chat.get_by_test_id("assistant-answer").last
-    expect(updated).to_contain_text("10:00–14:00")
+    expect_facts(updated, "10:00", "14:00")
     expect(updated.get_by_test_id("citation").first).to_contain_text("From website version 2")
 
     # 5. A failing refresh keeps serving the previous version, and says so.
@@ -131,7 +147,7 @@ def test_offline_demo_flow(browser: Browser):
     source_card(admin).get_by_role("button", name="Refresh").click()
     wait_for_status(admin, "Serving version 2; latest refresh failed")
     ask(chat, "What are the Central branch's Saturday hours?")
-    expect(chat.get_by_test_id("assistant-answer").last).to_contain_text("10:00–14:00")
+    expect_facts(chat.get_by_test_id("assistant-answer").last, "10:00", "14:00")
 
     # 6. Trace view is admin-only and shows the evidence.
     admin.goto(f"{BASE}/admin/traces")

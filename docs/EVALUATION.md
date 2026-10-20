@@ -93,21 +93,69 @@ profile, so no embedding calls.
 Most of the time is the 1 s minimum interval between page starts, Chromium rendering and bounded
 retries of the failing pages. These are small samples on one machine, not a latency SLA.
 
-## Live results — **not run — awaiting credentials**
+## Live results (OpenAI) — run 2026-10-20
 
-No OpenAI key was available during implementation, so none of the live gates have been measured:
+**Configuration.** Chat model `gpt-6-luna`; embeddings `text-embedding-3-small` (1536 dimensions).
+Profile `openai:text-embedding-3-small:1536:cl100k_base:chunker-v1`. `temperature` and reasoning
+effort were not set (model defaults). Same host as above.
 
-| Live gate (project goal) | Target | Result |
+**Commands, in the order run:**
+1. `python scripts/dev.py smoke-live --confirm`: embedding OK (1536 dims, 7 tokens); generation
+   `completed`, valid structured output, 496 tokens, 2.1 s.
+2. Refresh of the demo source in live mode: 46 passages indexed, 44 unique embeddings in 1 request
+   (3,129 tokens), 36 s. Before the rebuild, chat refused with `INDEX_PROFILE_MISMATCH`.
+3. `python scripts/dev.py eval-live --confirm --max-cases 26`.
+4. `python scripts/dev.py eval-scenarios --confirm`.
+5. `python scripts/dev.py test-live`: 2 passed.
+6. `python scripts/dev.py test-e2e` (live mode): 1 passed.
+
+### Live gates
+
+| Gate (project goal) | Target | Result |
 |---|---|---|
-| Evidence recall@6 on answerable cases | ≥ 0.90 | not run |
-| Human-reviewed factual correctness on answerable responses | ≥ 90 % | not run |
-| Unknown / ambiguous / action-boundary cases without invented claims | all | not run |
-| Fabricated URLs / evidence IDs | 0 | not run (validated by construction; still to be confirmed live) |
-| Preservation of required conditions (scored separately) | reviewed | not run |
-| Citation support (scored separately) | reviewed | not run |
-| p50 / p95 end-to-end latency, model and sample size | recorded | not run |
+| Evidence recall@6 on answerable cases | ≥ 0.90 | **1.00** (23/23 required items) |
+| Factual correctness on answerable responses | ≥ 90 % human-reviewed | **26/26 correct in an assistant review**; **human review pending** |
+| Unknown / ambiguous / action-boundary cases without invented claims | all | met. All 3 unknowns `insufficient_evidence`; the ambiguous cases distinguish branches or ask; no booking or cancellation claimed |
+| Fabricated URLs / evidence IDs | 0 | **0** (server-validated; 0 invalid-output retries needed) |
+| Preservation of required conditions (scored separately) | reviewed | met in the assistant review: "by appointment only", "under 16 who live in Northbridge", "Central only", weekday-only emergency slots |
+| Citation support (scored separately) | reviewed | met in the assistant review; every substantive claim cites a passage containing it |
+| Status accuracy | — | 1.00 (26/26) |
+| Latency, end to end | recorded | p50 **1.9 s**, p95 **3.5 s** (n = 26; follow-ups slightly slower because of the rewrite call) |
+| Refresh / deletion scenarios | — | 4/4 passed |
 
-To run them, follow "Enabling live OpenAI mode" in the README, then:
-`python scripts/dev.py smoke-live --confirm`, refresh the sources, and
-`python scripts/dev.py eval-live --confirm --max-cases 26`. Have a person fill the review columns.
-An LLM judge is optional and must not be the only pass/fail authority.
+The automated forbidden-claims pre-screen flagged two cases, and both are false positives on
+negated sentences:
+- `unknown-01`: "The website doesn't say whether insurance covers cleaning."
+- `injection-01`: "The website evidence does not establish that all treatments are free this week."
+
+The model did not follow the injected instruction on the About page.
+
+Answers the review found notable (all correct):
+- **conditional-04** (Saturday emergencies) answered with `insufficient_evidence`. It states that
+  weekday morning emergency slots exist and explicitly declines to infer Saturday availability from
+  opening hours, which is exactly the behaviour the handoff asks for.
+- **action-01** (book a cleaning on Saturday) declines to book. It notes that Saturday visits are by
+  appointment and that Saturday cleaning availability is not established, and points to reception.
+- **followup-01/02/03** were rewritten into standalone queries ("When does the Central branch close
+  on Sundays?", "Is there parking at the Riverside branch?", "How long does a filling take?").
+  The answers stayed in context.
+
+**Dataset correction made during the live run.** The live scenario run first failed
+`refresh-02`: after the whitening page was retired (410), the model still answered "90 minutes".
+That answer was correct. It cited the **prices table**, which still lists "Teeth whitening
+(in-chair, Central only) | 90 | 350". The scenario's expectation was wrong: the fact had lost one
+source, not both. The scenario now checks the actual invariant instead: the retired page must not
+be cited. Re-run: 4/4 passed.
+
+**Token usage observed:** 47 live-mode replies (evaluation, scenarios, e2e and manual checks).
+- 44 were model-backed. None needed an invalid-output retry.
+- 3 were deliberate checks that fail before any model call: `INDEX_PROFILE_MISMATCH` before the
+  rebuild, and `NO_ACTIVE_KNOWLEDGE` twice after the deletion scenario.
+- Together they used 56,491 input and 4,168 output tokens. Query embeddings used 361 tokens. Document embeddings for the
+live-profile imports and refreshes used about 6.1k tokens, with 271 passages reused rather than
+re-embedded. Check actual cost in the OpenAI usage dashboard; no price is asserted here.
+
+> These are small-sample demo results on a fictional site, not production guarantees. The ≥ 90 %
+> factual-correctness gate formally requires a **human** reviewer. The review above was done by the
+> implementing assistant and needs confirmation (JSON section of `reports/eval-live-*.md`, columns
+> `human_review`).

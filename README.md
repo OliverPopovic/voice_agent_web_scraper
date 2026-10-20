@@ -9,8 +9,9 @@ traces.
 - **Offline mode (default, `AI_MODE=mock`):** lexical retrieval and labelled extractive/scripted
   answers. No API key, no external model calls.
 - **Live mode (`AI_MODE=openai`):** OpenAI embeddings + hybrid retrieval + Responses API answers with
-  server-validated citations. Implemented and contract-tested; live acceptance is **not run —
-  awaiting credentials** (see [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md)).
+  server-validated citations. Live checks were run on 2026-10-20 and the automated gates are met;
+  human review of the answers is pending (see [docs/EVALUATION.md](docs/EVALUATION.md) and
+  [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md)).
 
 > **Local demo only.** The admin area has no authentication and is not a security boundary. Only
 > `127.0.0.1:8080` is published. Do not expose it on a network.

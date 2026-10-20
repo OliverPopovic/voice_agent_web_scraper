@@ -79,8 +79,9 @@ def cmd_up(args: argparse.Namespace) -> None:
 
 def cmd_demo(args: argparse.Namespace) -> None:
     run(DEMO + ["up", "-d", "--build", "--remove-orphans"])
-    wait_until_ready()
-    print(f"Offline demo is up: {WEB_URL}  (API docs: {WEB_URL}/api/v1/docs)")
+    status = wait_until_ready()
+    label = "Offline demo" if status.get("mode") == "mock" else "Demo (live OpenAI mode)"
+    print(f"{label} is up: {WEB_URL}  (API docs: {WEB_URL}/api/v1/docs)")
     print("Add the fixture site in Knowledge Sources: http://clinic.fixture.test/  (exclude /blog)")
 
 
