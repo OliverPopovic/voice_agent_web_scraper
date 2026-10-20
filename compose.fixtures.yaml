@@ -1,0 +1,112 @@
+# Demo/test overlay. Adds the fictional clinic website on an isolated internal network and
+# grants the egress proxy ONE exact private-address exception (the fixture site's IP:port).
+# There is no blanket "allow private networks" switch.
+#
+#   docker compose -f compose.yaml -f compose.fixtures.yaml up -d --build
+services:
+  fixture-site:
+    build:
+      context: .
+      dockerfile: infra/fixture.Dockerfile
+    image: knowledge-chat-fixture:local
+    command: ["python", "/fixture/server.py", "--port", "80", "--state-dir", "/state", "--canary-host", "${CANARY_IP:-10.250.37.20}"]
+    volumes:
+      - fixture_state:/state
+    networks:
+      fixture_net:
+        ipv4_address: ${FIXTURE_SITE_IP:-10.250.37.10}
+        aliases: [clinic.fixture.test]
+    restart: unless-stopped
+
+  # Records any request that reaches it. It must never be reached through the crawler.
+  canary:
+    image: knowledge-chat-fixture:local
+    command: ["python", "/fixture/server.py", "--canary", "--port", "80", "--state-dir", "/state"]
+    volumes:
+      - fixture_state:/state
+    networks:
+      fixture_net:
+        ipv4_address: ${CANARY_IP:-10.250.37.20}
+        # Simulates an approved hostname whose DNS now points at a private address.
+        aliases: [rebind.fixture.test]
+    depends_on:
+      - fixture-site
+    restart: unless-stopped
+
+  egress-proxy:
+    environment:
+      CRAWL_ALLOWED_HOSTS: ${CRAWL_ALLOWED_HOSTS:+${CRAWL_ALLOWED_HOSTS},}clinic.fixture.test
+      EGRESS_EXTRA_ALLOWED_DOMAINS: rebind.fixture.test
+      EGRESS_ALLOW_ADDRESSES: ${FIXTURE_SITE_IP:-10.250.37.10}:80
+    networks: [crawl, egress, fixture_net]
+
+  api:
+    environment:
+      CRAWL_ALLOWED_HOSTS: ${CRAWL_ALLOWED_HOSTS:+${CRAWL_ALLOWED_HOSTS},}clinic.fixture.test
+      FIXTURE_EXCEPTION_ACTIVE: "true"
+      MOCK_SCRIPTED_FIXTURES: "true"
+
+  worker:
+    environment:
+      CRAWL_ALLOWED_HOSTS: ${CRAWL_ALLOWED_HOSTS:+${CRAWL_ALLOWED_HOSTS},}clinic.fixture.test
+      FIXTURE_EXCEPTION_ACTIVE: "true"
+      MOCK_SCRIPTED_FIXTURES: "true"
+
+  # Backend test runner: same networks as the worker (backend + crawl) so crawler tests see
+  # exactly what the worker sees. Uses a separate database (knowledge_test).
+  test:
+    build:
+      context: .
+      dockerfile: infra/backend.Dockerfile
+      target: test
+    image: knowledge-chat-backend-test:local
+    profiles: [test]
+    command: ["pytest", "-q", "-m", "not live and not e2e"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://app:local_only_password@db:5432/knowledge_test
+      TEST_ADMIN_DATABASE_URL: postgresql+psycopg://app:local_only_password@db:5432/postgres
+      EGRESS_PROXY_URL: http://egress-proxy:4750
+      CRAWL_ALLOWED_HOSTS: clinic.fixture.test
+      FIXTURE_STATE_DIR: /fixture-state
+      CANARY_IP: ${CANARY_IP:-10.250.37.20}
+      AI_MODE: mock
+      OPENAI_API_KEY: ""
+    volumes:
+      - fixture_state:/fixture-state
+    networks: [backend, crawl]
+    init: true
+    shm_size: 1g
+    depends_on:
+      db:
+        condition: service_healthy
+      egress-proxy:
+        condition: service_started
+      fixture-site:
+        condition: service_started
+      canary:
+        condition: service_started
+
+  # Browser end-to-end tests against the running demo stack (http://web:8080).
+  e2e:
+    image: knowledge-chat-backend-test:local
+    profiles: [e2e]
+    command: ["pytest", "-q", "-m", "e2e", "tests/e2e"]
+    environment:
+      E2E_BASE_URL: http://web:8080
+      FIXTURE_STATE_DIR: /fixture-state
+      OPENAI_API_KEY: ""
+    volumes:
+      - fixture_state:/fixture-state
+    networks: [public]
+    init: true
+    shm_size: 1g
+
+networks:
+  fixture_net:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${FIXTURE_SUBNET:-10.250.37.0/24}
+
+volumes:
+  fixture_state: {}

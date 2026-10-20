@@ -1,0 +1,28 @@
+# Local configuration and secrets — never commit
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Node / frontend
+node_modules/
+apps/web/dist/
+apps/web/test-results/
+apps/web/playwright-report/
+
+# Generated reports and test artifacts
+reports/
+*.log
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

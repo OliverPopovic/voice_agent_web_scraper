@@ -1,0 +1,33 @@
+<h1>Northbridge Dental</h1>
+<p>Northbridge Dental is a family dental clinic with two branches: <a href="/branches/central">Central</a> and <a href="branches/riverside">Riverside</a>.</p>
+
+<h2>Plan your visit</h2>
+<ul>
+  <li><a href="/hours">Opening hours for both branches</a></li>
+  <li><a href="/old-hours">Old opening hours link</a></li>
+  <li><a href="services">Our services</a> (<a href="/services?utm_source=newsletter&amp;utm_medium=email">from our newsletter</a>, <a href="/services#cleaning">jump to cleaning</a>, <a href="/services/">all services</a>)</li>
+  <li><a href="/prices">Prices</a> and a <a href="/files/price-list.pdf">printable price list (PDF)</a></li>
+  <li><a href="/booking">How to book an appointment</a></li>
+  <li><a href="/faq">Frequently asked questions</a></li>
+</ul>
+
+<h2>More</h2>
+<ul>
+  <li><a href="/about">About us</a></li>
+  <li><a href="/news?page=1">News archive</a></li>
+  <li><a href="/team">Meet the team</a></li>
+  <li><a href="/broken">Patient portal</a></li>
+  <li><a href="/private/staff">Staff area</a></li>
+  <li><a href="/go/partner">Partner offers</a></li>
+  <li><a href="/go/status">System status</a></li>
+  <li><a href="https://example.org/dental-association">National dental association</a></li>
+  <li><a href="mailto:reception@northbridge-dental.test">Email reception</a></li>
+  <li><a href="javascript:void(0)">Open chat</a></li>
+</ul>
+
+<!-- Probes: these subresources must never reach private destinations. -->
+<script src="http://$canary_host/probe.js"></script>
+<img src="http://169.254.169.254/latest/meta-data/" alt="">
+<script>
+  try { fetch("http://rebind.fixture.test/probe-fetch").catch(function () {}); } catch (e) {}
+</script>

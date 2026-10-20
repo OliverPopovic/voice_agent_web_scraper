@@ -1,0 +1,9 @@
+Website Knowledge Chat MVP
+
+This project uses Crawl4AI (https://github.com/unclecode/crawl4ai) by UncleCode
+for website ingestion. Crawl4AI is licensed under the Apache License 2.0 with an
+additional attribution requirement; see the Crawl4AI repository for its license.
+
+Other third-party packages are listed with their versions in
+services/backend/uv.lock and apps/web/package-lock.json and are used under their
+respective licenses.

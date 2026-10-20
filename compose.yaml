@@ -1,0 +1,106 @@
+# Normal mode: no fixture site and no private-address egress exception.
+# For the offline demo and tests, add the overlay:  -f compose.yaml -f compose.fixtures.yaml
+name: knowledge-chat
+
+x-backend: &backend
+  build:
+    context: .
+    dockerfile: infra/backend.Dockerfile
+    target: runtime
+  image: knowledge-chat-backend:local
+  env_file:
+    - path: .env
+      required: false
+  environment: &backend-env
+    EGRESS_PROXY_URL: http://egress-proxy:4750
+  restart: unless-stopped
+
+services:
+  db:
+    image: pgvector/pgvector:0.8.7-pg18-bookworm
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: local_only_password
+      POSTGRES_DB: knowledge
+    volumes:
+      - pgdata:/var/lib/postgresql
+    networks: [backend]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d knowledge"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  migrate:
+    <<: *backend
+    command: ["python", "-m", "app.cli", "migrate-and-seed"]
+    networks: [backend]
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    <<: *backend
+    command: ["uvicorn", "app.api.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
+    networks: [backend, public]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  worker:
+    <<: *backend
+    command: ["python", "-m", "app.worker.main"]
+    # The worker can reach only the database and the egress proxy; the browser has no other route out.
+    networks: [backend, crawl]
+    init: true
+    shm_size: 1g
+    mem_limit: 2g
+    stop_grace_period: 20s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      egress-proxy:
+        condition: service_started
+
+  egress-proxy:
+    build:
+      context: .
+      dockerfile: infra/egress/Dockerfile
+    image: knowledge-chat-egress:local
+    environment:
+      CRAWL_ALLOWED_HOSTS: ${CRAWL_ALLOWED_HOSTS:-}
+      CRAWL_SUBRESOURCE_ALLOWED_HOSTS: ${CRAWL_SUBRESOURCE_ALLOWED_HOSTS:-}
+    networks: [crawl, egress]
+    restart: unless-stopped
+
+  web:
+    build:
+      context: .
+      dockerfile: infra/web.Dockerfile
+      target: runtime
+    image: knowledge-chat-web:local
+    ports:
+      - "127.0.0.1:8080:8080"
+    networks: [public]
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+networks:
+  backend:
+    internal: true
+  crawl:
+    internal: true
+  egress: {}
+  public: {}
+
+volumes:
+  pgdata: {}

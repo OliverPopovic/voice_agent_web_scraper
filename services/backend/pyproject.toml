@@ -1,0 +1,40 @@
+[project]
+name = "knowledge-backend"
+version = "0.1.0"
+description = "Website knowledge chat MVP: API, ingestion worker and shared services"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "fastapi>=0.148,<0.149",
+  "uvicorn>=0.54,<0.55",
+  "pydantic>=2.14,<3",
+  "pydantic-settings>=2.16,<3",
+  "sqlalchemy>=2.1.5,<2.2",
+  "alembic>=1.20,<2",
+  "psycopg[binary]>=3.3.6,<3.4",
+  "pgvector>=0.5.1,<0.6",
+  "httpx>=0.28.1,<1.0",
+  "openai==3.35.1",
+  "tiktoken>=0.14,<0.15",
+  "crawl4ai==0.9.5",
+]
+
+[dependency-groups]
+dev = [
+  "pytest>=9.1,<10",
+  "pytest-asyncio>=1.4,<2",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+markers = [
+  "integration: requires PostgreSQL with pgvector",
+  "crawler: requires Chromium, the egress proxy and the fixture site",
+  "live: calls the real OpenAI API (requires LIVE_TESTS_ENABLED=true)",
+  "e2e: browser end-to-end against the running stack",
+]
