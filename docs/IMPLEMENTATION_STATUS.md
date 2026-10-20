@@ -152,3 +152,53 @@ in mock mode only.
 
 **Next:** Milestone 3 — refresh UX, conversation failure handling, OpenAI adapter contract tests,
 hybrid search on real pgvector.
+
+---
+
+## Milestone 3 — Refresh, conversations and failure handling — DONE
+
+**Objective:** conversation ownership and deduplication, enable/disable/delete, versioned refresh,
+warning UI, trace view, and real OpenAI adapters verified with a stubbed SDK transport — no paid
+calls.
+
+**Changes**
+- `tests/openai_stub.py`: programmable `httpx2.MockTransport` stand-in for the Responses and
+  Embeddings APIs. Its embeddings are deterministic bag-of-words vectors, so hybrid retrieval can
+  be tested on real pgvector.
+- Contract tests for generation, rewrite and embeddings (`tests/unit/test_openai_contract.py`).
+- Live-profile pipeline tests on PostgreSQL/pgvector (`tests/integration/test_live_pipeline.py`).
+- Real-fixture refresh scenarios with Chromium (`tests/crawler/test_crawl_fixture.py`).
+- `docs/API.md`: routes, additions and the deliberate error/HTTP mapping.
+- Embedding reuse query moved to SQLAlchemy 2.1's `postgresql.distinct_on`.
+
+**Verification (commands run, results observed)**
+
+| Command | Result |
+|---|---|
+| `uv run pytest tests/unit -q` (host) | 134 passed |
+| `python scripts/dev.py test-backend` (fresh image) | 196 passed in 242 s |
+
+**Gate evidence:**
+- **Failed refresh retains prior knowledge.** The real fixture's `outage` scenario fails the refresh with `REFRESH_INCOMPLETE`; v2 stays active and the attempt is abandoned.
+- **Successful refresh replaces facts.** The `v2` refresh publishes the 10:00–14:00 hours.
+- **Deleted pages are retired.** The 410 `/services/whitening` page is retired with a `PAGES_RETIRED` warning; the old version is kept, immutable.
+- **Provider failure differs from missing evidence.** An OpenAI 503 returns `PROVIDER_UNAVAILABLE` (502, retryable) and is stored as a failed reply. An unknown fact is a normal 200 `insufficient_evidence`.
+- **Injected website text cannot change settings.**
+  - It reaches the model only inside the `<evidence>` block of the user turn.
+  - `instructions` is the fixed behaviour prompt; no `tools` are sent; `store=false`.
+  - Settings and `/system/status` are unchanged afterwards.
+- **Generation contract.** Missing key → `OPENAI_NOT_CONFIGURED` (no mock fallback):
+  - 401/403 → `PROVIDER_AUTH_FAILED`; model 404 → `MODEL_UNAVAILABLE`.
+  - 429 → `PROVIDER_RATE_LIMITED`, with `Retry-After` forwarded.
+  - Timeout → `PROVIDER_TIMEOUT` 504; refusal → `PROVIDER_REFUSED`.
+  - Incomplete output, malformed JSON or a fabricated/mismatched citation is retried exactly once, then `INVALID_MODEL_OUTPUT`.
+  - URLs not present in the evidence are rejected; a valid abstention is accepted.
+- **Embeddings.**
+  - Unchanged passages are never re-embedded; only the changed hours passage is embedded on refresh.
+  - An embedding 429 fails the refresh and keeps the old version.
+  - The vector branch applies the same agent/source/version filters.
+
+**Limitations:** the stub validates the request/response contract, not the real model's
+behaviour. Live acceptance is milestone 4.
+
+**Next:** Milestone 4 — live activation (blocked on credentials); Milestone 5 — packaging.

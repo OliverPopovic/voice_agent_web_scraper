@@ -12,6 +12,7 @@ from collections.abc import Callable
 from typing import Any
 
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import distinct_on
 
 from app.config import Settings
 from app.db import session_scope
@@ -59,7 +60,7 @@ def embed_version_sync(
                 select(Chunk.content_hash, ChunkEmbedding.embedding)
                 .join(ChunkEmbedding, ChunkEmbedding.chunk_id == Chunk.id)
                 .where(ChunkEmbedding.profile_id == profile.id, Chunk.content_hash.in_(hashes))
-                .distinct(Chunk.content_hash)
+                .ext(distinct_on(Chunk.content_hash))
                 .order_by(Chunk.content_hash, ChunkEmbedding.created_at)
             )
         }

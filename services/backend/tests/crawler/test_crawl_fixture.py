@@ -11,7 +11,7 @@ from sqlalchemy import select
 
 from app.config import Settings
 from app.db import session_scope
-from app.models import IngestionJob, Page, Source
+from app.models import IngestionJob, Page, Source, SourceVersion
 from app.seed import DEMO_AGENT_ID
 from app.services import jobs as job_service
 from app.services import sources as source_service
@@ -102,6 +102,41 @@ async def test_full_fixture_crawl(clean_db, settings):
         assert job.counters["attempted"] <= 30
     # No request ever reached the private canary (direct IP, rebind hostname or redirect).
     assert canary_hits() == hits_before
+
+
+async def test_refresh_scenarios_replace_retire_and_preserve(clean_db, settings):
+    source_id, job_id = create(settings, f"{BASE}/")
+    assert await run(job_id, settings) == "published"
+    with session_scope() as session:
+        v1 = session.get(Source, source_id).active_version_id
+
+    # v2: Central Saturday hours change and the whitening page returns 410 Gone.
+    set_scenario("v2")
+    with session_scope() as session:
+        refresh = source_service.refresh_source(session, settings, source_id)
+    assert await run(refresh.id, settings) == "published"
+    pages = pages_of(source_id)
+    assert "Saturday: 10:00–14:00, by appointment only" in pages[f"{BASE}/hours"].normalized_markdown
+    assert pages[f"{BASE}/services/whitening"].outcome == "not_found"
+    assert pages[f"{BASE}/services/whitening"].chunk_count == 0
+    with session_scope() as session:
+        source = session.get(Source, source_id)
+        v2 = source.active_version_id
+        assert v2 != v1
+        warnings = session.get(SourceVersion, v2).warnings
+        assert any(w["code"] == "PAGES_RETIRED" and f"{BASE}/services/whitening" in w["urls"] for w in warnings)
+        assert session.get(SourceVersion, v1).status == "published"  # old version kept, immutable
+
+    # outage: a previously indexed page fails transiently -> keep serving v2.
+    set_scenario("outage")
+    with session_scope() as session:
+        failing = source_service.refresh_source(session, settings, source_id)
+    assert await run(failing.id, settings) == "failed"
+    with session_scope() as session:
+        job = session.get(IngestionJob, failing.id)
+        assert job.error_code == "REFRESH_INCOMPLETE"
+        assert session.get(Source, source_id).active_version_id == v2
+        assert session.get(SourceVersion, job.target_version_id).status == "abandoned"
 
 
 async def test_page_scope_and_page_cap(clean_db, settings):
