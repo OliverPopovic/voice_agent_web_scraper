@@ -124,7 +124,9 @@ def cmd_test_backend(args: argparse.Namespace) -> None:
 
 
 def cmd_test_web(args: argparse.Namespace) -> None:
-    run(["docker", "build", "-f", "infra/web.Dockerfile", "--target", "test", "--progress", "plain", "."])
+    # --no-cache-filter: always re-run typecheck + tests instead of reusing a cached passing layer.
+    run(["docker", "build", "-f", "infra/web.Dockerfile", "--target", "test", "--no-cache-filter", "test",
+         "--progress", "plain", "."])
 
 
 def cmd_test(args: argparse.Namespace) -> None:
@@ -141,6 +143,11 @@ def cmd_test_e2e(args: argparse.Namespace) -> None:
     run(DEMO + ["--profile", "e2e", "run", "--rm", "e2e"] + (args.pytest_args or []))
 
 
+def cmd_test_live(args: argparse.Namespace) -> None:
+    run(DEMO + ["--profile", "test", "build", "test"])
+    run(DEMO + ["--profile", "live", "run", "--rm", "live-test"])
+
+
 def cmd_test_recovery(args: argparse.Namespace) -> None:
     from recovery_check import run_recovery_check  # noqa: PLC0415 (local helper module)
 
@@ -152,18 +159,41 @@ def cmd_fixture_scenario(args: argparse.Namespace) -> None:
                 "--set-scenario", args.scenario])
 
 
+def run_to_report(cmd: list[str], name: str) -> None:
+    """Run a command, echo its output and save it under reports/ (gitignored)."""
+    print("$ " + " ".join(cmd), flush=True)
+    result = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    sys.stdout.write(result.stdout)
+    sys.stderr.write(result.stderr[-4000:] if result.returncode else "")
+    reports = ROOT / "reports"
+    reports.mkdir(exist_ok=True)
+    path = reports / f"{name}-{time.strftime('%Y%m%d-%H%M%S')}.md"
+    path.write_text(result.stdout, encoding="utf-8")
+    print(f"report saved to {path.relative_to(ROOT)}")
+    if result.returncode != 0:
+        raise SystemExit(result.returncode)
+
+
 def cmd_eval(args: argparse.Namespace) -> None:
+    wait_until_ready(timeout=60)
     command = ["python", "-m", "app.cli", "eval", "--mode", "offline"]
     if args.max_cases:
         command += ["--max-cases", str(args.max_cases)]
-    run(DEMO + ["exec", "-T", "api"] + command)
+    run_to_report(DEMO + ["exec", "-T", "api"] + command, "eval-offline")
+
+
+def cmd_eval_scenarios(args: argparse.Namespace) -> None:
+    wait_until_ready(timeout=60)
+    command = ["python", "-m", "app.cli", "eval-scenarios"] + (["--confirm"] if args.confirm else [])
+    run_to_report(DEMO + ["exec", "-T", "api"] + command, "eval-scenarios")
 
 
 def cmd_eval_live(args: argparse.Namespace) -> None:
+    wait_until_ready(timeout=60)
     command = ["python", "-m", "app.cli", "eval", "--mode", "live", "--max-cases", str(args.max_cases)]
     if args.confirm:
         command.append("--confirm")
-    run(DEMO + ["exec", "-T", "api"] + command)
+    run_to_report(DEMO + ["exec", "-T", "api"] + command, "eval-live")
 
 
 def cmd_smoke_live(args: argparse.Namespace) -> None:
@@ -208,6 +238,8 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("pytest_args", nargs=argparse.REMAINDER)
         p.set_defaults(func=func)
     sub.add_parser("test-web", help="frontend typecheck + unit tests (container)").set_defaults(func=cmd_test_web)
+    sub.add_parser("test-live", help="opt-in live OpenAI checks (paid; needs LIVE_TESTS_ENABLED=true)").set_defaults(
+        func=cmd_test_live)
     sub.add_parser("test-recovery", help="restart the worker mid-job and verify recovery").set_defaults(
         func=cmd_test_recovery)
 
@@ -218,6 +250,9 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("eval", help="offline evaluation (mock mode; not evidence of model quality)")
     p.add_argument("--max-cases", type=int, default=0)
     p.set_defaults(func=cmd_eval)
+    p = sub.add_parser("eval-scenarios", help="refresh/deletion scenarios on the evaluation agent (demo stack)")
+    p.add_argument("--confirm", action="store_true", help="required in live mode (makes paid calls)")
+    p.set_defaults(func=cmd_eval_scenarios)
     p = sub.add_parser("eval-live", help="live evaluation (requires AI_MODE=openai, LIVE_TESTS_ENABLED=true)")
     p.add_argument("--max-cases", type=int, required=True)
     p.add_argument("--confirm", action="store_true")

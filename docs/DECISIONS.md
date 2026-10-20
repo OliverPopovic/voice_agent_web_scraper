@@ -120,6 +120,43 @@ Additions beyond the handoff's route list are documented in `docs/API.md` (`/hea
 source versions, admin message list for trace navigation, `max_pages` on source creation,
 `retry_of` on message send).
 
+## D12. Offline responders and follow-ups
+
+- The mock mode's general responder is **extractive**:
+  - It quotes up to three evidence lines that share the most terms with the question. Terms of the
+    latest message weigh double; terms from the rewritten follow-up query add context.
+  - It skips heading lines and prefixes each quote with its section (e.g. `Opening hours > Central
+    branch:`).
+  - It abstains when no line overlaps. Every answer starts with "Offline demo (extractive, no AI)".
+- **Fixture-only scripted replies** are kept in a separate function and enabled only by
+  `MOCK_SCRIPTED_FIXTURES=true`, which the fixture overlay sets. They cover insurance (unknown),
+  booking (action boundary) and weekend hours without a branch (clarification). They are labelled
+  "scripted" in the text, the response (`mock_strategy`) and the trace.
+- Mock follow-up rule: if a message is short (≤ 3 words), starts with "and/what about/…", or contains
+  a referential word, the search query is the previous user message plus the new one. Live mode
+  instead makes one structured rewrite call under the same condition.
+- Because the `simple` text configuration does not stem, the search query also contains singular
+  forms of plural words ("Sundays" → "Sunday"). This is English demo tuning, applied on the query
+  side only.
+- Mock results are **not** evidence of answer quality (see EVALUATION.md).
+
+## D13. Evaluation
+
+- The evaluation runs every case through `chat.send_message`, the same code path as the API, for a
+  dedicated evaluation agent. It re-imports fixture scenario v1 first, so earlier refresh scenarios
+  cannot leak in.
+- Automated scores are a pre-screen. Recall counts required evidence items (page path + heading)
+  among the ≤ 6 evidence records actually given to the responder.
+- Human review decides factual correctness, preservation of conditions and citation support.
+- Live runs need `AI_MODE=openai`, a configured key, `LIVE_TESTS_ENABLED=true`, `--confirm` and
+  `--max-cases`. A key being present is not authorization.
+
+## D14. Separate admin and customer experiences
+
+`/chat` has its own layout without admin navigation, system status or traces. It learns the AI mode
+from the conversation it creates, which is all it needs to show the offline label. The admin area
+links to the chat. Neither is protected by authentication in this local demo.
+
 ## D11. Tooling
 
 `make` is not installed on the target Windows host, so `scripts/dev.py` (Python stdlib only) is the

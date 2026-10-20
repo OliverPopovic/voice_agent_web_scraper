@@ -45,6 +45,10 @@ services:
       CRAWL_ALLOWED_HOSTS: ${CRAWL_ALLOWED_HOSTS:+${CRAWL_ALLOWED_HOSTS},}clinic.fixture.test
       FIXTURE_EXCEPTION_ACTIVE: "true"
       MOCK_SCRIPTED_FIXTURES: "true"
+      FIXTURE_STATE_DIR: /fixture-state
+    # Lets `app.cli eval-scenarios` switch the fixture website content (demo/test overlay only).
+    volumes:
+      - fixture_state:/fixture-state
 
   worker:
     environment:
@@ -85,6 +89,17 @@ services:
         condition: service_started
       canary:
         condition: service_started
+
+  # Opt-in live OpenAI checks (paid): `python scripts/dev.py test-live`. Uses the server .env and
+  # the public network; the tests themselves skip unless LIVE_TESTS_ENABLED=true.
+  live-test:
+    image: knowledge-chat-backend-test:local
+    profiles: [live]
+    command: ["pytest", "-q", "-m", "live", "tests/live"]
+    env_file:
+      - path: .env
+        required: false
+    networks: [public]
 
   # Browser end-to-end tests against the running demo stack (http://web:8080).
   e2e:

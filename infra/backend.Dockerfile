@@ -42,8 +42,11 @@ RUN mkdir -p /opt/tiktoken \
 
 COPY services/backend/ /app/
 COPY fixtures/evals/ /fixtures/evals/
+# /fixture-state is only mounted in the demo/test overlay; it must be writable for whichever
+# container initialises the shared volume first.
 RUN find /app -name '*.sh' -exec sed -i 's/\r$//' {} + \
-    && chown -R app:app /app
+    && chown -R app:app /app \
+    && mkdir -p /fixture-state && chmod 0777 /fixture-state
 
 USER app
 # Initialise Crawl4AI's home directory as the runtime user (no network access needed).

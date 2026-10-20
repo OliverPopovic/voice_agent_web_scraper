@@ -7,6 +7,34 @@ Environment for all runs below: Windows 11 host, Docker Desktop 29.5.2 (WSL2, 16
 Compose v5.1.4, Node 24.18 / npm 11.16 (host), uv 0.11.17. Backend Python runs in containers
 (Python 3.12.15); host unit-test runs use uv-managed Python 3.12.13.
 
+## Overall status (2026-10-20)
+
+**Offline implementation complete. Live MVP not validated: live acceptance is "not run — awaiting
+credentials".**
+
+| Milestone | Status |
+|---|---|
+| 0 Foundations | Done, verified |
+| 1 Durable ingestion | Done, verified (incl. worker crash recovery) |
+| 2 Chunking + offline retrieval | Done, verified |
+| 3 Refresh, conversations, failure handling, OpenAI adapters (stubbed transport) | Done, verified |
+| 4 Live OpenAI activation | **Blocked: not run — awaiting credentials.** Tooling delivered (`smoke-live`, `eval-live`, `eval-scenarios --confirm`, `test-live`). |
+| 5 Packaging and handoff | Done, verified offline (see the fresh-environment run below) |
+
+Completion checklist (handoff §15):
+
+- [x] Text-only UI and dependencies (`scripts/check_policy.py`).
+- [x] Real Crawl4AI fixture ingestion with bounded scope.
+- [x] Durable progress and recovery, clear errors, persistent storage.
+- [x] Inspectable structure-aware chunks and source metadata.
+- [x] Versioned publication, refresh, disable and deletion rules.
+- [x] Agent-scoped retrieval and conversation ownership.
+- [x] Explicit offline mode and working deterministic tests.
+- [x] OpenAI generation/embedding adapters implemented; secrets stay server-side. Contract-tested with a stubbed transport only.
+- [ ] Citation provenance validation **plus evaluated factual support**. Provenance validation is done; factual support needs the live run and human review.
+- [x] Live integration explicitly awaiting a key, with precise activation instructions (README "Enabling live OpenAI mode").
+- [x] Reproducible setup, test commands, offline evaluation results and limitations.
+
 ---
 
 ## Milestone 0 — Foundations (no credentials) — DONE
@@ -202,3 +230,75 @@ calls.
 behaviour. Live acceptance is milestone 4.
 
 **Next:** Milestone 4 — live activation (blocked on credentials); Milestone 5 — packaging.
+
+---
+
+## Milestone 4 — Live OpenAI activation — BLOCKED: not run — awaiting credentials
+
+No OpenAI API key was provided, and none was requested. No live call has been made. Nothing below
+claims real model quality.
+
+**Delivered (ready to run once a key is configured and live testing is authorized):**
+
+| Command | What it does |
+|---|---|
+| `python scripts/dev.py smoke-live --confirm` | One embedding and one short Responses generation. Prints model, usage and request IDs. Refuses to run without `AI_MODE=openai`, a key, `LIVE_TESTS_ENABLED=true` and `--confirm`. |
+| `python scripts/dev.py eval-live --confirm --max-cases 26` | Live evaluation through the chat pipeline. Needs the same opt-ins plus a case cap. |
+| `python scripts/dev.py eval-scenarios --confirm` | Refresh/deletion scenarios in live mode. Rebuilds the live profile, including embeddings. |
+| `python scripts/dev.py test-live` | `tests/live` (2 tiny calls). Verified to **skip** without a key: "2 skipped". |
+
+**Key-activation checklist:** README → "Enabling live OpenAI mode" (steps 1–6). Live gates and the
+empty results table: docs/EVALUATION.md.
+
+**Not verified until run:**
+- real model access for `gpt-6-luna` / `text-embedding-3-small` on the account;
+- real structured-output behaviour, answer quality, live latency and cost;
+- the egress-proxy path for the worker's embedding calls to `api.openai.com`. The worker reaches
+  OpenAI only through the proxy, and this is covered only by configuration so far.
+
+---
+
+## Milestone 5 — Demo packaging and handoff — DONE (offline)
+
+**Changes**
+- README: prerequisites, Windows notes, plain-Compose equivalents, usage, live activation,
+  configuration, crawling real sites, troubleshooting for every case listed in handoff §14.
+- docs: ARCHITECTURE.md, API.md, DECISIONS.md (D1–D14), EVALUATION.md, DEMO_SCRIPT.md.
+- Evaluation dataset: 26 cases plus 4 refresh/deletion scenarios. Runner `app/evaluation.py`; CLI
+  `eval`, `eval-scenarios`, `smoke-live`; `dev.py` saves reports to `reports/`.
+- Browser end-to-end test (`tests/e2e/test_ui_flow.py`): add source → progress → passage → chat
+  citation → v2 refresh → updated answer and version → outage refresh keeps serving → trace view.
+- Opt-in `live-test` Compose service and `dev.py test-live`.
+
+**Bugs found during packaging and fixed:**
+- The evaluation dataset path lookup crashed inside the image (`parents[3]`).
+- Report output was mixed with JSON logs; report commands now log at WARNING.
+- Two e2e locators were ambiguous (substring matches of "Message"/"Trace").
+
+**Fresh-environment verification (2026-10-20, 13:10–13:21 local).** Each command was run in
+sequence. Data volumes were deleted first; images came from the local build cache.
+
+| Command | Result |
+|---|---|
+| `python scripts/dev.py reset --yes` | volumes removed |
+| `python scripts/dev.py demo` | ready: `mode=mock worker=True` |
+| `python scripts/dev.py test` | exit 0. Re-run with full output: secret scan and policy check passed; backend **196 passed, 3 deselected** (the e2e and live tests run via their own commands) in 223 s; frontend typecheck + **19 passed**. `test-web` now always re-executes the test stage (`--no-cache-filter test`). |
+| `python scripts/dev.py test-e2e` | 1 passed (115.6 s) |
+| `python scripts/dev.py test-recovery` | PASS: worker killed mid-import; job re-leased (attempt 2) and published |
+| `python scripts/dev.py eval` | 26 cases, 0 errors; recall@6 0.87; status accuracy 0.923; facts pre-screen 19/26; fabricated URLs 0; p50/p95 12/23 ms |
+| `python scripts/dev.py eval-scenarios` | 4/4 scenarios passed |
+| `python scripts/dev.py test-live` | 2 skipped (no key, live tests disabled) |
+| `python scripts/dev.py down` then `demo` | restarted; both agents and the e2e source with its active version persisted |
+
+**Limitations (honest summary):**
+- Offline answers are extractive quotes, labelled as such. They show that infrastructure works, not
+  answer quality.
+- Lexical retrieval misses synonyms and paraphrases (EVALUATION.md).
+- The admin area has no authentication; this is a local demo only.
+- Embedding dimensions are fixed at 1536 by the schema.
+- Robots.txt redirects are treated as "no robots file".
+- Credentials remain readable in the worker container's `/proc/1/environ` (DECISIONS D4).
+- Live mode is unvalidated (milestone 4).
+
+**Next step:** configure `OPENAI_API_KEY` in `.env`, then follow README "Enabling live OpenAI mode",
+and run the bounded live checks and the human review.
