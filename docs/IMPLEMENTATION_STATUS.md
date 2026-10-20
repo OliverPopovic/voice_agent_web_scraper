@@ -50,3 +50,54 @@ worker's networks to the fixture network fails. HTTPS CONNECT to a private IP is
 **Limitations:** no ingestion yet; UI pages are placeholders.
 
 **Next:** Milestone 1 — durable ingestion vertical slice.
+
+---
+
+## Milestone 1 — Durable ingestion vertical slice — DONE
+
+**Objective:** source creation, worker leasing, real Crawl4AI crawl of the fixture, page storage,
+failures, progress polling and a source inspector.
+
+**Changes**
+- `services/urls.py` (normalisation, tracking-parameter removal, exact-host approval, scope,
+  exclusions, unsupported extensions, query-variant cap), `providers/robots.py` (RFC 9309
+  semantics, fetched through the proxy), `providers/crawl4ai_fetcher.py` (adapter returning our own
+  `FetchResult`; proxy-only Chromium; route guard), `services/extraction.py` (cleaning, cookie
+  banners, boilerplate lines kept only on the seed page), `services/ingestion.py` (level-ordered
+  BFS, rate limiting, retries with Retry-After, page cap with capacity reserved for refresh
+  rechecks, depth/deadline truncation, duplicate/canonical handling), `services/jobs.py` (enqueue,
+  SKIP LOCKED lease, heartbeat, own-lease reclaim, exhausted-attempt failure),
+  `services/publishing.py` (publication policy + locked publish transaction),
+  `services/sources.py`, `worker/runner.py`, admin API routes.
+- UI: Add Knowledge Sources form (scope, exclusions, bounded page limit, approved hosts shown),
+  source cards with honest status labels and live counters (no percentage), actions
+  (inspect/enable/disable/refresh/retry/delete with confirm), source inspector (versions, page table
+  with outcome/error/HTTP/fetched/passages, requested→final URLs), page view with sanitized Markdown.
+
+**Bug found by tests and fixed:** leasing did not move a job out of `queued`, so a second worker
+could lease the same job; the lease now sets the stage atomically.
+
+**Verification (commands run, results observed)**
+
+| Command | Result |
+|---|---|
+| `uv run pytest tests/unit -q` (host) | 81 passed |
+| `python scripts/dev.py test-backend` | 123 passed (incl. real Chromium crawls of the fixture through the proxy) |
+| `python scripts/dev.py test-web` | typecheck + 13 tests passed |
+| API: create `http://clinic.fixture.test/` (exclude `/blog`) and poll `/jobs/{id}` every 2 s | published v1 in ~34 s: 29 discovered, 24 attempted, 18 imported, 2 failed, 9 skipped; status `succeeded_with_warnings` |
+| `python scripts/dev.py test-recovery` | PASS — worker SIGKILLed while `fetching`; restarted worker re-leased the job (attempt 2), abandoned the half-built staging version and published |
+| Headless Playwright screenshots of `/admin/sources`, the inspector and a page view (`e2e` container) | rendered with no console errors; every outcome class visible |
+
+**Gate evidence (tests/crawler/test_crawl_fixture.py, tests/integration/test_jobs_runner.py):**
+JS-inserted parking text captured; prices table keeps `Price (EUR)`; footer fact kept once (seed
+page); cookie banner absent; excluded `/blog/`, robots-disallowed `/private/staff`, `.pdf`,
+off-host and private-IP redirects (HTTP 407 from the proxy), 404 and 500 all classified; canary hit
+count unchanged; page-scope imports exactly one page; `max_pages=4` reads exactly 4 pages and
+records `PAGE_LIMIT`; cancelled/deleted sources cannot publish (row-locked re-check); a crash after
+publication is reconciled without publishing twice; failed refresh (503 on a known page) keeps the
+previous version; refresh with 410 retires the page.
+
+**Limitations:** no chunks/passages or chat yet (passage counts are 0). Robots redirects are
+treated as "no robots file". Per-host rate limiting assumes one host per job (true by design).
+
+**Next:** Milestone 2 — chunking, versions with passages, lexical retrieval and mock chat.

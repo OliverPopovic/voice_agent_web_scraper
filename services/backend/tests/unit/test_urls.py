@@ -1,0 +1,141 @@
+import pytest
+
+from app.services.urls import (
+    CrawlScope,
+    UrlRejected,
+    approve_source_url,
+    is_public_address,
+    normalize_excluded_paths,
+    normalize_url,
+)
+
+ALLOWED = {"clinic.fixture.test"}
+
+
+@pytest.mark.parametrize(
+    "raw,expected",
+    [
+        ("HTTP://Clinic.Fixture.Test:80/hours#central", "http://clinic.fixture.test/hours"),
+        ("https://clinic.fixture.test:443", "https://clinic.fixture.test/"),
+        ("http://clinic.fixture.test/services?utm_source=news&utm_medium=email", "http://clinic.fixture.test/services"),
+        ("http://clinic.fixture.test/search?q=hours&gclid=abc&page=2", "http://clinic.fixture.test/search?page=2&q=hours"),
+        ("http://clinic.fixture.test/a/./b/../c", "http://clinic.fixture.test/a/c"),
+        ("http://clinic.fixture.test/services/", "http://clinic.fixture.test/services/"),
+        ("http://clinic.fixture.test.:8080/x", "http://clinic.fixture.test:8080/x"),
+    ],
+)
+def test_normalize_url(raw, expected):
+    assert normalize_url(raw) == expected
+
+
+def test_relative_links_resolve_against_base():
+    base = "http://clinic.fixture.test/branches/central"
+    assert normalize_url("riverside", base=base) == "http://clinic.fixture.test/branches/riverside"
+    assert normalize_url("/hours", base=base) == "http://clinic.fixture.test/hours"
+    assert normalize_url("../faq", base=base) == "http://clinic.fixture.test/faq"
+
+
+@pytest.mark.parametrize(
+    "raw,code",
+    [
+        ("ftp://clinic.fixture.test/file", "UNSUPPORTED_SCHEME"),
+        ("javascript:alert(1)", "UNSUPPORTED_SCHEME"),
+        ("mailto:reception@clinic.fixture.test", "UNSUPPORTED_SCHEME"),
+        ("http://user:pass@clinic.fixture.test/", "CREDENTIALS_IN_URL"),
+        ("http://user@clinic.fixture.test/", "CREDENTIALS_IN_URL"),
+        ("", "INVALID_URL"),
+    ],
+)
+def test_normalize_rejects(raw, code):
+    with pytest.raises(UrlRejected) as info:
+        normalize_url(raw)
+    assert info.value.code == code
+
+
+@pytest.mark.parametrize(
+    "raw,code",
+    [
+        ("http://clinic.fixture.test.evil.example/", "HOST_NOT_APPROVED"),  # lookalike suffix
+        ("http://evilclinic.fixture.test/", "HOST_NOT_APPROVED"),
+        ("http://www.clinic.fixture.test/", "HOST_NOT_APPROVED"),  # subdomains are not implied
+        ("http://10.250.37.10/", "IP_LITERAL_NOT_ALLOWED"),
+        ("http://[::1]/", "IP_LITERAL_NOT_ALLOWED"),
+        ("http://169.254.169.254/latest/meta-data/", "IP_LITERAL_NOT_ALLOWED"),
+        ("http://clinic.fixture.test:8081/", "NONSTANDARD_PORT"),
+    ],
+)
+def test_approve_source_url_rejects(raw, code):
+    with pytest.raises(UrlRejected) as info:
+        approve_source_url(raw, ALLOWED)
+    assert info.value.code == code
+
+
+def test_approve_requires_an_allowlist():
+    with pytest.raises(UrlRejected) as info:
+        approve_source_url("http://clinic.fixture.test/", set())
+    assert info.value.code == "NO_APPROVED_HOSTS"
+
+
+def test_approve_accepts_exact_host():
+    approved = approve_source_url(" http://Clinic.Fixture.Test/#top ", ALLOWED)
+    assert approved.normalized_url == "http://clinic.fixture.test/"
+    assert approved.hostname == "clinic.fixture.test"
+
+
+@pytest.mark.parametrize(
+    "address,public",
+    [
+        ("8.8.8.8", True),
+        ("10.0.0.1", False),
+        ("172.16.5.4", False),
+        ("192.168.1.1", False),
+        ("127.0.0.1", False),
+        ("169.254.169.254", False),
+        ("100.64.0.1", False),
+        ("0.0.0.0", False),
+        ("224.0.0.1", False),
+        ("::1", False),
+        ("fe80::1", False),
+        ("fc00::1", False),
+        ("::ffff:10.0.0.1", False),
+        ("::ffff:8.8.8.8", True),
+        ("2001:4860:4860::8888", True),
+        ("not-an-ip", False),
+    ],
+)
+def test_is_public_address(address, public):
+    assert is_public_address(address) is public
+
+
+def make_scope(**kwargs):
+    defaults = dict(
+        seed_url="http://clinic.fixture.test/",
+        hostname="clinic.fixture.test",
+        scope="site",
+        excluded_paths=normalize_excluded_paths(["blog", "/private/", ""]),
+        query_variant_cap=2,
+    )
+    defaults.update(kwargs)
+    return CrawlScope(**defaults)
+
+
+def test_scope_classification():
+    scope = make_scope()
+    assert scope.classify("http://clinic.fixture.test/hours") == ("crawl", None)
+    assert scope.classify("http://other.example/") == ("out_of_scope", "OFF_HOST")
+    assert scope.classify("https://clinic.fixture.test.evil.example/") == ("out_of_scope", "OFF_HOST")
+    assert scope.classify("http://clinic.fixture.test:8081/") == ("out_of_scope", "OFF_HOST")
+    assert scope.classify("http://clinic.fixture.test/blog/") == ("skip", "EXCLUDED_PATH")
+    assert scope.classify("http://clinic.fixture.test/blog") == ("skip", "EXCLUDED_PATH")
+    assert scope.classify("http://clinic.fixture.test/blogroll") == ("crawl", None)  # prefix is path-segment aware
+    assert scope.classify("http://clinic.fixture.test/private/staff") == ("skip", "EXCLUDED_PATH")
+    assert scope.classify("http://clinic.fixture.test/files/price-list.PDF") == ("skip", "UNSUPPORTED_TYPE")
+
+
+def test_query_variant_cap_stops_parameter_traps():
+    scope = make_scope()
+    assert scope.classify("http://clinic.fixture.test/news?page=1")[0] == "crawl"
+    assert scope.classify("http://clinic.fixture.test/news?page=2")[0] == "crawl"
+    assert scope.classify("http://clinic.fixture.test/news?page=1")[0] == "crawl"  # already admitted
+    assert scope.classify("http://clinic.fixture.test/news?page=3") == ("skip", "QUERY_VARIANT_CAP")
+    assert scope.classify("http://clinic.fixture.test/news") == ("crawl", None)  # no query is not a variant
