@@ -4,6 +4,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.config import HARD_MAX_PAGES
+
 
 class SourceCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -12,7 +14,7 @@ class SourceCreate(BaseModel):
     url: str = Field(min_length=1, max_length=2048)
     scope: Literal["page", "site"] = "site"
     excluded_paths: list[str] = Field(default_factory=list, max_length=20)
-    max_pages: int | None = Field(default=None, ge=1, le=50)
+    max_pages: int | None = Field(default=None, ge=1, le=HARD_MAX_PAGES)
 
     @field_validator("excluded_paths")
     @classmethod

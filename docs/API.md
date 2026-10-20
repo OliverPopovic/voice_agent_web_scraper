@@ -24,7 +24,7 @@ App-owned contract served by FastAPI. Interactive OpenAPI docs: http://127.0.0.1
 | Code | HTTP | Retryable | Meaning |
 |---|---|---|---|
 | `INVALID_INPUT` | 422 | no | Request body/query failed validation (`details.problems`) |
-| `URL_NOT_ALLOWED` | 422 | no | Scheme, credentials, IP literal, port or host not approved |
+| `URL_NOT_ALLOWED` | 422 | no | Scheme, credentials, IP literal, port, internal-looking host, or (approved-hosts mode) host not approved |
 | `NOT_FOUND` | 404 | no | Missing resource, deleted source, or wrong conversation token |
 | `METHOD_NOT_ALLOWED` | 405 | no | |
 | `SOURCE_BUSY` | 409 | yes | An import/refresh is already active for the source |
@@ -62,7 +62,7 @@ with `status: "insufficient_evidence"`.
 | Method & path | Description |
 |---|---|
 | `GET /agents` | Seeded agents |
-| `POST /agents/{agent_id}/sources` | Body `{name, url, scope: "page"\|"site", excluded_paths: [], max_pages?: 1-50}`. **202** `{source_id, job_id, existing: false}`. Same agent + normalized URL + scope as a non-deleted source → **200** `{…, existing: true}` with its latest job. `max_pages` is an addition (default `CRAWL_MAX_PAGES`; `page` scope always 1). |
+| `POST /agents/{agent_id}/sources` | Body `{name, url, scope: "page"\|"site", excluded_paths: [], max_pages?: 1-250}`. **202** `{source_id, job_id, existing: false}`. Same agent + normalized URL + scope as a non-deleted source → **200** `{…, existing: true}` with its latest job. `max_pages` is an addition (default `CRAWL_MAX_PAGES`; `page` scope always 1). |
 | `GET /agents/{agent_id}/sources` | Paginated source summaries: `active_version` and `latest_job` reported separately |
 | `GET /sources/{source_id}` | Source summary (404 once deleted) |
 | `PATCH /sources/{source_id}` | `{name?, enabled?}`. URL/scope cannot change (create a new source) |

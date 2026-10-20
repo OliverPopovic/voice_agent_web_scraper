@@ -25,13 +25,20 @@ emit_list() {
 
 ALLOWED="${CRAWL_ALLOWED_HOSTS:-},${CRAWL_SUBRESOURCE_ALLOWED_HOSTS:-},${EGRESS_EXTRA_ALLOWED_DOMAINS:-},api.openai.com"
 
+# CRAWL_ALLOW_ANY_PUBLIC_HOST=true switches the hostname ACL to "open". The IP rules below are
+# independent of the ACL: private, loopback, link-local, CGNAT and metadata addresses stay denied.
+ACTION=enforce
+case "${CRAWL_ALLOW_ANY_PUBLIC_HOST:-false}" in
+  true|TRUE|True|1|yes) ACTION=open ;;
+esac
+
 {
   echo "---"
   echo "version: v1"
   echo "services: []"
   echo "default:"
   echo "  project: crawler"
-  echo "  action: enforce"
+  echo "  action: $ACTION"
   echo "  allowed_domains:"
   emit_list "$ALLOWED" "    "
 } > "$ACL_FILE"
@@ -49,5 +56,5 @@ ALLOWED="${CRAWL_ALLOWED_HOSTS:-},${CRAWL_SUBRESOURCE_ALLOWED_HOSTS:-},${EGRESS_
   fi
 } > "$CONFIG_FILE"
 
-echo "egress: allowed domains:" $(grep -c '^    - ' "$ACL_FILE") "; address exceptions: ${EGRESS_ALLOW_ADDRESSES:-none}"
+echo "egress: hostname policy: $ACTION; listed domains:" $(grep -c '^    - ' "$ACL_FILE") "; address exceptions: ${EGRESS_ALLOW_ADDRESSES:-none}"
 exec /usr/local/bin/smokescreen --config-file "$CONFIG_FILE"

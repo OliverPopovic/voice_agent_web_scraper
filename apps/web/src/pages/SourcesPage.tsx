@@ -70,8 +70,9 @@ function AddSourceForm({ agentId }: { agentId: string | undefined }) {
   const [maxPages, setMaxPages] = useState(30);
   const [message, setMessage] = useState<string | null>(null);
 
-  const hardLimit = status.data?.crawl.max_pages_hard_limit ?? 50;
+  const hardLimit = status.data?.crawl.max_pages_hard_limit ?? 250;
   const allowedHosts = status.data?.crawl.allowed_hosts ?? [];
+  const anyPublicHost = status.data?.crawl.allow_any_public_host ?? false;
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -100,10 +101,17 @@ function AddSourceForm({ agentId }: { agentId: string | undefined }) {
   return (
     <div className="card">
       <h1>Add Knowledge Sources</h1>
-      <p className="small muted">
-        Only approved public websites can be imported. Approved hosts:{" "}
-        {allowedHosts.length ? allowedHosts.join(", ") : "none configured (set CRAWL_ALLOWED_HOSTS on the server)"}.
-      </p>
+      {anyPublicHost ? (
+        <p className="small muted">
+          Any public website can be imported. Only that website's own host is crawled; robots.txt rules, the page
+          limit and rate limits are respected, and private or internal network addresses are always blocked.
+        </p>
+      ) : (
+        <p className="small muted">
+          Only approved public websites can be imported. Approved hosts:{" "}
+          {allowedHosts.length ? allowedHosts.join(", ") : "none configured (set CRAWL_ALLOWED_HOSTS on the server)"}.
+        </p>
+      )}
       <form className="stack" onSubmit={submit} aria-label="Add knowledge source">
         <div className="grid-2">
           <label>

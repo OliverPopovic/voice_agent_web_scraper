@@ -55,7 +55,8 @@ nothing is switched silently.
 - Smokescreen resolves DNS itself, refuses private, loopback, link-local, CGNAT and metadata
   ranges, and connects to the address it checked — this is what defeats DNS rebinding. Its
   hostname ACL (`default` rule, `enforce`) allows only `CRAWL_ALLOWED_HOSTS`,
-  `CRAWL_SUBRESOURCE_ALLOWED_HOSTS` and `api.openai.com` (worker embeddings in live mode).
+  `CRAWL_SUBRESOURCE_ALLOWED_HOSTS` and `api.openai.com` (worker embeddings in live mode). With
+  `CRAWL_ALLOW_ANY_PUBLIC_HOST=true` the ACL is `open`; the IP rules still apply (see D15).
 - Requests without a client certificate get the default ACL rule (`allow_missing_role: true`).
 - Denials are HTTP 407 with an `X-Smokescreen-Error` header; the crawler classifies them as
   `blocked` and never retries them.
@@ -84,8 +85,12 @@ HTML→Markdown conversion (`DefaultMarkdownGenerator`, no pruning filter, no LL
 
 ## D6. Extraction and boilerplate
 
-Removed: `script`, `style`, `noscript`, `nav` elements, overlay/consent popups, and known cookie
-banner sentences. Header and footer are kept because they often hold short facts (addresses,
+Removed: `script`, `style`, `noscript`, `nav` elements, consent popups, and known cookie banner
+sentences.
+
+Crawl4AI's `remove_overlay_elements` is deliberately **off**. It deletes fixed-position elements,
+and on combis.hr, a real site using a GSAP smooth-scroll wrapper, it removed the whole page: 0 links
+and 11 characters of text instead of 30 links and 7.2k characters. Header and footer are kept because they often hold short facts (addresses,
 hours, emergency numbers). Lines repeated verbatim on more than half of a version's pages are
 removed from every page except the seed page, so site-wide facts survive exactly once.
 Empty extraction is a failure (`empty`), never a usable page.
@@ -156,6 +161,35 @@ source versions, admin message list for trace navigation, `max_pages` on source 
 `/chat` has its own layout without admin navigation, system status or traces. It learns the AI mode
 from the conversation it creates, which is all it needs to show the offline label. The admin area
 links to the chat. Neither is protected by authentication in this local demo.
+
+## D15. Any-public-website mode and 250-page limit (deviation, requested 2026-10-20)
+
+The handoff required an operator-approved exact-hostname allowlist and a 50-page hard limit. At the
+user's request:
+
+- **New opt-in setting `CRAWL_ALLOW_ANY_PUBLIC_HOST=true`** (default `false`).
+  - The API accepts any public hostname, but still rejects IP literals, non-default ports,
+    credentials, `localhost`, single-label names and `.local`/`.internal`-style names.
+  - The egress proxy's hostname ACL switches from `enforce` to `open`.
+  - The connection-time SSRF protection is **unchanged**: Smokescreen's IP rules are independent of
+    the hostname ACL. It still refuses private, loopback, link-local, CGNAT and metadata addresses
+    after its own DNS resolution, and the worker still has no other route out.
+    `tests/crawler/test_egress.py` proves this in open mode, including the rebind case.
+    Internal service names the proxy cannot resolve fail with a proxy-generated 502 and are
+    classified as blocked.
+  - Each crawl still stays on its source's host. In this mode only, a start-page redirect between
+    `example.org` and `www.example.org` is followed (`SEED_HOST_REDIRECT` warning). robots.txt is
+    fetched following same-site redirects.
+- **Hard page limit raised from 50 to 250 per source.**
+  - The default for new sources stays 30.
+  - The job time limit default rose from 10 to 30 minutes (hard cap 60). At ≥ 1 s between page
+    starts and 2 concurrent loads, 250 pages need several minutes.
+  - In live mode a 250-page source means proportionally more embedding tokens. Embeddings are still
+    batched (64) and reused for unchanged passages.
+
+Residual risk: in open mode the crawler can be pointed at any public site, so whoever can reach the
+admin UI can make the server fetch arbitrary public URLs. That is acceptable only because the demo
+is bound to `127.0.0.1` without network exposure.
 
 ## D11. Tooling
 

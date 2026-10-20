@@ -13,7 +13,7 @@ from typing import Any
 
 from sqlalchemy import func, select, update
 
-from app.config import CHUNKER_VERSION, EXTRACTION_VERSION, Settings
+from app.config import CHUNKER_VERSION, EXTRACTION_VERSION, HARD_MAX_PAGES, Settings
 from app.db import session_scope
 from app.errors import AppError
 from app.models import IndexProfile, IngestionJob, Page, Source, SourceVersion, empty_counters
@@ -187,7 +187,7 @@ def _prepare(job_id: uuid.UUID, worker_id: str, settings: Settings) -> PreparedJ
             hostname=source.hostname,
             scope=source.scope,
             excluded_paths=list(source.excluded_paths or []),
-            max_pages=min(source.max_pages, 50),
+            max_pages=min(source.max_pages, HARD_MAX_PAGES),
             max_depth=settings.crawl_max_depth if source.scope == "site" else 0,
             concurrency=settings.crawl_concurrency,
             min_interval_seconds=settings.crawl_min_page_interval_seconds,
@@ -198,6 +198,7 @@ def _prepare(job_id: uuid.UUID, worker_id: str, settings: Settings) -> PreparedJ
             query_variant_cap=settings.crawl_query_variant_cap,
             robots_token=settings.crawl_robots_token,
             recheck=sorted((previous_pages or {}).items()),
+            allow_www_sibling_redirect=settings.crawl_allow_any_public_host,
         )
         return PreparedJob(
             job_id=job.id,

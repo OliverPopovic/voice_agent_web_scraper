@@ -76,6 +76,31 @@ def test_approve_requires_an_allowlist():
     assert info.value.code == "NO_APPROVED_HOSTS"
 
 
+@pytest.mark.parametrize("raw", ["https://combis.hr/", "https://www.example.org/about", "http://sub.domain.co.uk"])
+def test_any_public_host_mode_accepts_public_names(raw):
+    approved = approve_source_url(raw, set(), allow_any_public_host=True)
+    assert approved.hostname == normalize_url(raw).split("/")[2]
+
+
+@pytest.mark.parametrize(
+    "raw,code",
+    [
+        ("http://localhost/", "INTERNAL_HOST"),
+        ("http://db/", "INTERNAL_HOST"),
+        ("http://egress-proxy:4750/", "NONSTANDARD_PORT"),
+        ("http://printer.local/", "INTERNAL_HOST"),
+        ("http://metadata.google.internal/", "INTERNAL_HOST"),
+        ("http://169.254.169.254/", "IP_LITERAL_NOT_ALLOWED"),
+        ("http://10.0.0.5/", "IP_LITERAL_NOT_ALLOWED"),
+        ("http://user:pw@example.org/", "CREDENTIALS_IN_URL"),
+    ],
+)
+def test_any_public_host_mode_still_rejects_internal_targets(raw, code):
+    with pytest.raises(UrlRejected) as info:
+        approve_source_url(raw, set(), allow_any_public_host=True)
+    assert info.value.code == code
+
+
 def test_approve_accepts_exact_host():
     approved = approve_source_url(" http://Clinic.Fixture.Test/#top ", ALLOWED)
     assert approved.normalized_url == "http://clinic.fixture.test/"

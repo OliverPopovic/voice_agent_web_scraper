@@ -32,8 +32,12 @@ def proxied() -> httpx.Client:
 
 
 def assert_denied(response: httpx.Response) -> None:
-    assert response.status_code == 407, response.status_code
+    """The proxy itself answered and never connected: 407 (refused by policy/IP rules) or, for
+    internal names it cannot even resolve (it is not on the internal networks), 502."""
+    assert response.status_code in (407, 502), response.status_code
     assert response.headers.get("X-Smokescreen-Error")
+    if response.status_code == 502:
+        assert "resolve" in response.headers["X-Smokescreen-Error"]
 
 
 def test_fixture_site_is_reachable_only_through_the_proxy(proxied):
@@ -60,6 +64,8 @@ def test_direct_connection_to_fixture_network_is_impossible():
     ],
 )
 def test_private_metadata_internal_and_unapproved_destinations_are_denied(proxied, url):
+    if url == "http://example.org/" and os.environ.get("PROXY_ALLOWS_ANY_PUBLIC_HOST", "false").lower() == "true":
+        pytest.skip("CRAWL_ALLOW_ANY_PUBLIC_HOST=true: public hosts are allowed by design")
     before = canary_hits()
     assert_denied(proxied.get(url))
     assert canary_hits() == before

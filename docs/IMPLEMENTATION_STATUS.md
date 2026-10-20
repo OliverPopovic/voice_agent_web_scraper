@@ -325,3 +325,29 @@ sequence. Data volumes were deleted first; images came from the local build cach
 **Next steps:**
 1. Rotate the OpenAI key (it appeared in a chat transcript) and put the new one in `.env`.
 2. Have a person review the 26 live answers in `reports/eval-live-*.md`.
+
+---
+
+## Change 2026-10-20 — any public website, 250-page limit (DECISIONS D15)
+
+**Requested by the user:** add any website (not only approved hosts), and raise the page limit to 250.
+
+**Changes**
+- Opt-in `CRAWL_ALLOW_ANY_PUBLIC_HOST`: the API accepts public hostnames and rejects
+  internal-looking ones. The proxy ACL becomes `open` while its IP rules stay in force.
+- Seed redirects between a host and its `www.` sibling are followed (this mode only); robots.txt is
+  fetched following same-site redirects.
+- Hard page limit 250. Job time limit 30 min by default (hard cap 60).
+- **Bug found and fixed:** Crawl4AI's `remove_overlay_elements` deleted the whole content of
+  combis.hr, which wraps its page in a fixed-position smooth-scroll container. It is now off; cookie
+  banners are still removed by consent-popup removal and cookie-line cleaning.
+
+**Verification (commands run, results observed)**
+
+| Command | Result |
+|---|---|
+| `uv run pytest tests/unit -q` (host) | 148 passed |
+| `python scripts/dev.py test` (with `CRAWL_ALLOW_ANY_PUBLIC_HOST=true`) | secret/policy checks passed; backend 209 passed, 1 skipped (the "unapproved public host denied" case does not apply in open mode), 3 deselected; frontend 19 passed |
+| Probe of `https://combis.hr/` with overlay removal on/off | on: 0 links, 11 chars; off: 30 links, 7.2k chars |
+| API: create source `https://www.combis.hr/` (30 pages), live chat, then delete | seed redirected to `combis.hr` (`SEED_HOST_REDIRECT`); 100 discovered, 30 imported, 38 not read (page limit), 32 skipped (mostly PDFs); live answers cited `/en/about-us/`, `/en/` and the privacy-policy page |
+| API: `localhost`, `db`, `169.254.169.254` as sources | all rejected with 422 |

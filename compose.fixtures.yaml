@@ -73,6 +73,8 @@ services:
       CRAWL_ALLOWED_HOSTS: clinic.fixture.test
       FIXTURE_STATE_DIR: /fixture-state
       CANARY_IP: ${CANARY_IP:-10.250.37.20}
+      # Tells the egress tests whether the running proxy's hostname policy is "open".
+      PROXY_ALLOWS_ANY_PUBLIC_HOST: ${CRAWL_ALLOW_ANY_PUBLIC_HOST:-false}
       AI_MODE: mock
       OPENAI_API_KEY: ""
     volumes:

@@ -15,6 +15,7 @@ export interface SystemStatus {
   sources: { total: number; compatible: number; incompatible: number; without_active_version: number } | null;
   crawl: {
     allowed_hosts: string[];
+    allow_any_public_host: boolean;
     max_pages_default: number;
     max_pages_hard_limit: number;
     max_depth: number;

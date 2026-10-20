@@ -83,7 +83,7 @@ Data lives in the Docker volume `pgdata` and survives `down`/`up` and container 
 
 - **Add Knowledge Sources** (admin):
   - Enter a name, the URL (must be on an approved host), the scope (single page or whole site),
-    excluded path prefixes, and the maximum pages (default 30, hard limit 50; depth 3; 2 pages at a
+    excluded path prefixes, and the maximum pages (default 30, hard limit 250; depth 3; 2 pages at a
     time; at least 1 s between page starts).
   - Progress shows the stage and counters.
   - Labels: *Importing*, *Ready*, *Ready with warnings*, *Failed*, *Serving version N; latest
@@ -158,10 +158,11 @@ All settings come from the environment (`.env`, see [.env.example](.env.example)
 | Variable | Default | Notes |
 |---|---|---|
 | `AI_MODE` | `mock` | `mock` or `openai`; no fallback between them |
-| `CRAWL_ALLOWED_HOSTS` | empty | Exact hostnames approved for crawling (empty = external crawling disabled) |
+| `CRAWL_ALLOWED_HOSTS` | empty | Exact hostnames approved for crawling (empty = external crawling disabled, unless the next setting is on) |
+| `CRAWL_ALLOW_ANY_PUBLIC_HOST` | `false` | `true` = accept any public website (see "Crawling real websites") |
 | `CRAWL_SUBRESOURCE_ALLOWED_HOSTS` | empty | Extra hosts the browser may load scripts/styles from (e.g. a CDN) |
-| `CRAWL_MAX_PAGES` / `CRAWL_MAX_DEPTH` / `CRAWL_CONCURRENCY` | 30 / 3 / 2 | Hard caps 50 / 5 / 4 |
-| `CRAWL_PAGE_TIMEOUT_SECONDS` / `CRAWL_JOB_TIMEOUT_SECONDS` | 30 / 600 | Hard caps 60 / 1800 |
+| `CRAWL_MAX_PAGES` / `CRAWL_MAX_DEPTH` / `CRAWL_CONCURRENCY` | 30 / 3 / 2 | Hard caps 250 / 5 / 4. `CRAWL_MAX_PAGES` is the form's default; each source can be set up to 250 |
+| `CRAWL_PAGE_TIMEOUT_SECONDS` / `CRAWL_JOB_TIMEOUT_SECONDS` | 30 / 1800 | Hard caps 60 / 3600 |
 | `CHUNK_TARGET_TOKENS` / `CHUNK_MAX_TOKENS` / `CHUNK_OVERLAP_TOKENS` | 350 / 450 / 40 | `cl100k_base` tokens, prefix included |
 | `RETRIEVAL_MAX_EVIDENCE_TOKENS` | 4000 | Parent-expansion budget |
 | `OPENAI_CHAT_MODEL` / `OPENAI_EMBEDDING_MODEL` | `gpt-6-luna` / `text-embedding-3-small` | See docs/DECISIONS.md D2 |
@@ -171,22 +172,38 @@ All settings come from the environment (`.env`, see [.env.example](.env.example)
 **Browser and resources.** Chromium is installed in the backend image at `/opt/ms-playwright`
 (`python -m playwright install --with-deps chromium` during the build), and the tokenizer is cached
 at `/opt/tiktoken`. The worker runs one browser per job, with `shm_size: 1g`, `mem_limit: 2g`, 30 s
-per page and 10 minutes per job.
+per page and 30 minutes per job. A 250-page crawl takes roughly 5–8 minutes: at most 2 pages load
+at once, with at least 1 s between page starts.
 
 ## Crawling real websites
 
-External crawling is off until you approve exact hostnames:
+There are two modes, set in `.env`:
 
-1. Set `CRAWL_ALLOWED_HOSTS=www.example.org` in `.env`, then run `python scripts/dev.py up` (normal
-   mode).
-2. The worker reaches the internet only through the Smokescreen egress proxy. The proxy enforces
-   the same host allowlist, resolves DNS itself, and refuses private, loopback, link-local and
-   metadata addresses at connection time.
-3. Robots.txt and rate limits apply. Logins, CAPTCHAs and bot protection are not bypassed.
-4. If a site needs scripts from another host (e.g. a CDN), add that host to
-   `CRAWL_SUBRESOURCE_ALLOWED_HOSTS`.
+- **Any public website:** `CRAWL_ALLOW_ANY_PUBLIC_HOST=true`.
+  - Any public hostname can be added in Add Knowledge Sources. The crawl stays on that website's
+    own host.
+  - If the start page redirects between `example.org` and `www.example.org`, the crawler follows
+    and reports `SEED_HOST_REDIRECT`.
+  - IP addresses, `localhost`, single-label names (`db`) and `.local`/`.internal` names are
+    rejected.
+- **Approved hosts only:** the default (`false`). Only the exact hostnames listed in
+  `CRAWL_ALLOWED_HOSTS=www.example.org,docs.example.org` can be added. With the list empty,
+  external crawling is off.
 
-PDFs and other files are skipped and reported, not ingested.
+In both modes:
+
+- The worker reaches the internet only through the Smokescreen egress proxy. The proxy resolves DNS
+  itself and refuses private, loopback, link-local and cloud-metadata addresses at connection time.
+  This is what keeps the crawler away from your internal network.
+- Robots.txt and rate limits apply. Logins, CAPTCHAs and bot protection are not bypassed, so a site
+  that blocks bots will show failed or blocked pages.
+- Each source reads at most its page limit (default 30, up to **250**) and 3 links deep. Pages not
+  read because of these limits are reported as *not read (limits)*, separately from errors.
+- PDFs and other files are skipped and reported, not ingested.
+- In approved-hosts mode, if a site needs scripts from another host (e.g. a CDN), add that host to
+  `CRAWL_SUBRESOURCE_ALLOWED_HOSTS`.
+
+After changing `.env`, restart with `python scripts/dev.py up` (or `demo`).
 
 ## Troubleshooting
 
@@ -197,10 +214,10 @@ PDFs and other files are skipped and reported, not ingested.
 | Build fails at `playwright install` (browser installation failure) | Usually network or proxy during the build. Re-run `python scripts/dev.py demo`. Behind a corporate proxy, configure Docker Desktop's proxy settings. |
 | `stack did not become ready` / database not ready | Check `python scripts/dev.py logs db migrate`. `migrate` must exit 0. Free disk space and Docker memory help. |
 | Pages marked `ROBOTS_DISALLOWED` / `ROBOTS_UNAVAILABLE` | The site's robots.txt forbids the path, or robots.txt was unreachable (5xx/timeout means disallow everything, per RFC 9309). |
-| `URL_NOT_ALLOWED` when adding a source | Not http(s), an IP address, a non-default port, embedded credentials, or the host is not in `CRAWL_ALLOWED_HOSTS` (in the demo only `clinic.fixture.test` is approved). |
+| `URL_NOT_ALLOWED` when adding a source | Not http(s), an IP address, a non-default port, embedded credentials, an internal-looking name, or (in approved-hosts mode) a host not in `CRAWL_ALLOWED_HOSTS`. To accept any public website, set `CRAWL_ALLOW_ANY_PUBLIC_HOST=true` and restart. |
 | Pages marked `EGRESS_DENIED` / `OFF_HOST_REDIRECT` | The link or redirect went to another host or a private address; the proxy refused it. Approve the host explicitly if it is legitimate. |
 | `EMPTY_EXTRACTION` | The page had no readable text after cleaning (e.g. content only in images or behind a login). |
-| *Ready with warnings* / partial coverage | Some pages failed, were skipped or hit the page, depth or time limits (shown separately). Inspect the source; raise `max_pages` (≤ 50) or add exclusions. |
+| *Ready with warnings* / partial coverage | Some pages failed, were skipped or hit the page, depth or time limits (shown separately). Inspect the source. To read more pages, delete it and add it again with a higher page limit (≤ 250), or add exclusions. |
 | Job stuck, or `ATTEMPTS_EXHAUSTED` after the worker stopped | Leases expire after 60 s and jobs are re-leased; a restarted worker reclaims its own job immediately. After 3 lost attempts the job fails. Check `python scripts/dev.py logs worker`, then **Retry**. |
 | `INDEX_PROFILE_MISMATCH` (embedding profile mismatch) | Knowledge was built in the other mode. Click **Refresh/Rebuild** on each source. |
 | `PROVIDER_RATE_LIMITED` (429) | OpenAI rate limit. Wait (the reply includes `Retry-After` when OpenAI sends it) and retry; lower the evaluation case count. |

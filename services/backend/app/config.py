@@ -12,11 +12,11 @@ from typing import Literal
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-HARD_MAX_PAGES = 50
+HARD_MAX_PAGES = 250
 HARD_MAX_DEPTH = 5
 HARD_MAX_CONCURRENCY = 4
 HARD_MAX_PAGE_TIMEOUT_SECONDS = 60
-HARD_MAX_JOB_TIMEOUT_SECONDS = 1800
+HARD_MAX_JOB_TIMEOUT_SECONDS = 3600
 
 EXTRACTION_VERSION = "extract-v1"
 CHUNKER_VERSION = "chunker-v1"
@@ -52,12 +52,15 @@ class Settings(BaseSettings):
 
     # Crawling
     crawl_allowed_hosts: str = ""
+    # Opt-in: accept any public hostname (no per-host approval). The egress proxy still refuses
+    # private/internal/metadata addresses at connection time; robots.txt and rate limits still apply.
+    crawl_allow_any_public_host: bool = False
     crawl_subresource_allowed_hosts: str = ""
     crawl_max_pages: int = Field(default=30, ge=1)
     crawl_max_depth: int = Field(default=3, ge=0)
     crawl_concurrency: int = Field(default=2, ge=1)
     crawl_page_timeout_seconds: int = Field(default=30, ge=5)
-    crawl_job_timeout_seconds: int = Field(default=600, ge=30)
+    crawl_job_timeout_seconds: int = Field(default=1800, ge=30)
     crawl_min_page_interval_seconds: float = Field(default=1.0, ge=0.2)
     crawl_max_html_bytes: int = Field(default=5_000_000, ge=10_000, le=20_000_000)
     crawl_max_text_chars: int = Field(default=300_000, ge=1_000, le=2_000_000)

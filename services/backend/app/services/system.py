@@ -8,7 +8,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.config import Settings
+from app.config import HARD_MAX_PAGES, Settings
 from app.db import database_ready
 from app.errors import AppError
 from app.models import IndexProfile, Source, SourceVersion, WorkerHeartbeat
@@ -69,8 +69,9 @@ def system_status(session: Session, settings: Settings) -> dict[str, Any]:
         "sources": None,
         "crawl": {
             "allowed_hosts": sorted(settings.allowed_hosts),
+            "allow_any_public_host": settings.crawl_allow_any_public_host,
             "max_pages_default": settings.crawl_max_pages,
-            "max_pages_hard_limit": 50,
+            "max_pages_hard_limit": HARD_MAX_PAGES,
             "max_depth": settings.crawl_max_depth,
             "concurrency": settings.crawl_concurrency,
         },

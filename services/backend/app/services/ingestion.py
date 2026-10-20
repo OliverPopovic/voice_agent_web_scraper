@@ -80,6 +80,9 @@ class CrawlConfig:
     query_variant_cap: int
     robots_token: str
     recheck: list[tuple[str, int]] = field(default_factory=list)  # (canonical_url, depth) of active pages
+    # When the start page redirects between "example.org" and "www.example.org", crawl the final
+    # host instead of failing. Only enabled together with CRAWL_ALLOW_ANY_PUBLIC_HOST.
+    allow_www_sibling_redirect: bool = False
 
 
 @dataclass
@@ -231,6 +234,7 @@ class SiteCrawler:
         self.external_hosts: set[str] = set()
         self.truncated_recorded = 0
         self.admitted = 0  # pages admitted for fetching (the page cap counts these)
+        self.host_switch: dict[str, str] | None = None
         self.deadline = clock() + config.job_timeout_seconds
         self.pending_rechecks: set[str] = {url for url, _ in config.recheck}
 
@@ -334,7 +338,22 @@ class SiteCrawler:
                     task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
 
+    def _adopt_sibling_host(self, item: _Item, result: FetchResult, verdict: FetchVerdict) -> FetchVerdict:
+        """Seed redirected to the www/apex sibling host: continue on that host (opt-in)."""
+        if not (self.config.allow_www_sibling_redirect and item.depth == 0 and verdict.error_code == "OFF_HOST_REDIRECT"):
+            return verdict
+        final_host = urlsplit(result.final_url or "").hostname or ""
+        current = self.scope.hostname
+        if final_host.removeprefix("www.") != current.removeprefix("www.") or final_host == current:
+            return verdict
+        self.scope.hostname = final_host
+        if hasattr(self.fetcher, "navigation_host"):
+            self.fetcher.navigation_host = final_host
+        self.host_switch = {"code": "SEED_HOST_REDIRECT", "from": current, "to": final_host}
+        return classify_fetch(result, self.scope, self.config.max_html_bytes)
+
     def _handle(self, item: _Item, result: FetchResult, verdict: FetchVerdict, attempts: int, next_level: list[_Item]):
+        verdict = self._adopt_sibling_host(item, result, verdict)
         now = datetime.now(UTC)
         self.pending_rechecks.discard(item.url)
         base = PageRecord(
@@ -493,7 +512,7 @@ class SiteCrawler:
         self.on_progress(dict(self.counters))
 
     def _warnings(self) -> list[dict[str, Any]]:
-        warnings: list[dict[str, Any]] = []
+        warnings: list[dict[str, Any]] = [dict(self.host_switch)] if self.host_switch else []
         failed = [r for r in self.records if r.outcome in FAILED_OUTCOMES]
         if failed:
             warnings.append({"code": "PAGES_FAILED", "count": len(failed)})

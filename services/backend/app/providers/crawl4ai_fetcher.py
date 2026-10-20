@@ -191,7 +191,10 @@ class Crawl4AIFetcher:
             wait_until="load",
             delay_before_return_html=0.3,
             excluded_tags=["script", "style", "noscript", "nav"],
-            remove_overlay_elements=True,
+            # Overlay removal deletes fixed-position elements; sites with smooth-scroll libraries
+            # (e.g. GSAP) keep *all* content in a fixed wrapper, so it emptied whole pages.
+            # Cookie banners are handled by consent-popup removal plus our own cookie-line cleaning.
+            remove_overlay_elements=False,
             remove_consent_popups=True,
             word_count_threshold=1,
             exclude_all_images=True,

@@ -30,16 +30,21 @@ def test_secret_is_not_rendered_in_repr():
 @pytest.mark.parametrize(
     "field,value",
     [
-        ("crawl_max_pages", 51),
+        ("crawl_max_pages", 251),
         ("crawl_max_depth", 6),
         ("crawl_concurrency", 5),
         ("crawl_page_timeout_seconds", 61),
-        ("crawl_job_timeout_seconds", 1801),
+        ("crawl_job_timeout_seconds", 3601),
     ],
 )
 def test_hard_caps_are_enforced(field, value):
     with pytest.raises(ValidationError):
         Settings(**{field: value})
+
+
+def test_page_limit_up_to_250_is_allowed_and_any_host_mode_is_opt_in():
+    assert Settings(crawl_max_pages=250).crawl_max_pages == 250
+    assert Settings(_env_file=None).crawl_allow_any_public_host is False
 
 
 def test_allowed_hosts_are_parsed_exactly():

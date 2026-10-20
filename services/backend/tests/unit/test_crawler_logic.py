@@ -160,6 +160,34 @@ async def test_cancellation_stops_the_crawl():
     assert len(fetcher.calls) < 5
 
 
+def sibling_site() -> dict:
+    return {
+        "http://www.example.org/": result(
+            "http://www.example.org/", "# Home\nWelcome.", final_url="http://example.org/",
+            links=["http://example.org/about", "http://www.example.org/contact"],
+        ),
+        "http://example.org/about": result("http://example.org/about", "# About\nFounded in 2009."),
+        "http://example.org/contact": result("http://example.org/contact", "# Contact\nCall us."),
+    }
+
+
+async def test_seed_redirect_to_www_sibling_is_followed_when_enabled():
+    summary, fetcher, _ = await crawl(
+        sibling_site(), seed_url="http://www.example.org/", hostname="www.example.org",
+        allow_www_sibling_redirect=True,
+    )
+    assert summary.seed_record.outcome == "imported"
+    assert summary.seed_record.canonical_url == "http://example.org/"
+    assert "http://example.org/about" in fetcher.calls
+    assert {"code": "SEED_HOST_REDIRECT", "from": "www.example.org", "to": "example.org"} in summary.warnings
+
+
+async def test_seed_redirect_to_sibling_is_blocked_by_default():
+    summary, fetcher, _ = await crawl(sibling_site(), seed_url="http://www.example.org/", hostname="www.example.org")
+    assert summary.seed_record.error_code == "OFF_HOST_REDIRECT"
+    assert fetcher.calls == ["http://www.example.org/"]
+
+
 async def test_unreachable_robots_blocks_everything():
     from app.providers.robots import RobotsPolicy
 

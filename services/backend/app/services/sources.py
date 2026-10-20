@@ -65,7 +65,7 @@ def create_source(
 ) -> CreateResult:
     get_agent(session, agent_id)
     try:
-        approved = approve_source_url(url, settings.allowed_hosts)
+        approved = approve_source_url(url, settings.allowed_hosts, settings.crawl_allow_any_public_host)
     except UrlRejected as exc:
         raise url_not_allowed(exc.message) from exc
 

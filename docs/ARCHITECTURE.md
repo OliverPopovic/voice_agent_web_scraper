@@ -130,8 +130,9 @@ Interfaces are plain service functions; there is no agent-orchestration framewor
 
 - Only `127.0.0.1:8080` is published. The admin area has no authentication. This is **not** a
   multi-tenant security boundary.
-- Crawling is limited to operator-approved exact hostnames and enforced at connection time by the
-  egress proxy plus internal-only networks (see DECISIONS.md D4). The worker removes credentials
+- Crawling is limited to operator-approved exact hostnames, or any public hostname when
+  `CRAWL_ALLOW_ANY_PUBLIC_HOST=true` (DECISIONS.md D15). In both modes the egress proxy plus the
+  internal-only networks block private and internal addresses at connection time (DECISIONS.md D4). The worker removes credentials
   from its environment before starting Chromium.
 - Scraped HTML is never rendered. Markdown is shown with raw HTML disabled and sanitized; links use
   `rel="noopener noreferrer nofollow"`. nginx sets a strict CSP for the SPA.

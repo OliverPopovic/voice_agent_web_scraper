@@ -63,7 +63,7 @@ def test_unapproved_urls_are_rejected(client, url):
 
 
 def test_input_validation_uses_envelope(client):
-    response = create(client, max_pages=51)
+    response = create(client, max_pages=251)
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "INVALID_INPUT"
     response = client.post(f"/api/v1/agents/{uuid.uuid4()}/sources", json={"name": "x", "url": URL, "scope": "site"})

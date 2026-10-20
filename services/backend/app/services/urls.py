@@ -153,15 +153,29 @@ class ApprovedUrl:
     hostname: str
 
 
-def approve_source_url(raw: str, allowed_hosts: set[str]) -> ApprovedUrl:
-    """Validate an operator-entered source URL against the approved-host allowlist."""
+INTERNAL_SUFFIXES = (".localhost", ".local", ".internal", ".localdomain", ".home.arpa", ".lan", ".intranet")
+
+
+def approve_source_url(raw: str, allowed_hosts: set[str], allow_any_public_host: bool = False) -> ApprovedUrl:
+    """Validate an operator-entered source URL.
+
+    By default the host must be in the approved allowlist. With `allow_any_public_host`, any
+    public-looking hostname is accepted; obvious internal names are still refused here, and the
+    egress proxy refuses private/internal addresses at connection time regardless.
+    """
     normalized = normalize_url(raw)
     parts = urlsplit(normalized)
     host = parts.hostname or ""
     if host_is_ip_literal(host):
-        raise UrlRejected("IP_LITERAL_NOT_ALLOWED", "Use an approved hostname, not an IP address.")
+        raise UrlRejected("IP_LITERAL_NOT_ALLOWED", "Use a hostname, not an IP address.")
     if parts.port is not None:
         raise UrlRejected("NONSTANDARD_PORT", "Only the default port for http/https is allowed.")
+    if host in allowed_hosts:
+        return ApprovedUrl(normalized_url=normalized, hostname=host)
+    if allow_any_public_host:
+        if "." not in host or host == "localhost" or host.endswith(INTERNAL_SUFFIXES):
+            raise UrlRejected("INTERNAL_HOST", f"'{host}' looks like an internal hostname and cannot be crawled.")
+        return ApprovedUrl(normalized_url=normalized, hostname=host)
     if not allowed_hosts:
         raise UrlRejected(
             "NO_APPROVED_HOSTS",

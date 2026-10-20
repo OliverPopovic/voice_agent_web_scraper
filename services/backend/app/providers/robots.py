@@ -40,6 +40,10 @@ def parse_robots(text: str) -> RobotsPolicy:
     return RobotsPolicy(status="parsed", parser=parser, http_status=200)
 
 
+def _same_site(host_a: str | None, host_b: str | None) -> bool:
+    return bool(host_a and host_b) and host_a.removeprefix("www.") == host_b.removeprefix("www.")
+
+
 async def fetch_robots(origin_url: str, *, proxy: str | None, user_agent: str, timeout: float = 10.0) -> RobotsPolicy:
     parts = urlsplit(origin_url)
     robots_url = f"{parts.scheme}://{parts.netloc}/robots.txt"
@@ -52,6 +56,16 @@ async def fetch_robots(origin_url: str, *, proxy: str | None, user_agent: str, t
             trust_env=False,
         ) as client:
             response = await client.get(robots_url)
+            # Follow up to 3 redirects that stay on the same host or its www/apex sibling
+            # (e.g. www.example.org/robots.txt -> example.org/robots.txt). Others count as "no file".
+            for _ in range(3):
+                location = response.headers.get("location")
+                if not (300 <= response.status_code < 400 and location):
+                    break
+                target = response.url.join(location)
+                if not _same_site(target.host, parts.hostname) or target.path != "/robots.txt":
+                    break
+                response = await client.get(target)
     except httpx.HTTPError as exc:
         logger.info("robots unreachable", extra={"host": parts.hostname, "error": type(exc).__name__})
         return RobotsPolicy(status="disallow_all")
