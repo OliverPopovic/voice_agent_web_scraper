@@ -66,6 +66,7 @@ export interface NewSource {
   scope: "page" | "site";
   excluded_paths: string[];
   max_pages: number;
+  stay_under_start_path: boolean;
 }
 
 function useInvalidateSources() {

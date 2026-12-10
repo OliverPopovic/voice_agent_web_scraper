@@ -62,6 +62,7 @@ def create_source(
     scope: str,
     excluded_paths: list[str],
     max_pages: int | None,
+    stay_under_start_path: bool = False,
 ) -> CreateResult:
     get_agent(session, agent_id)
     try:
@@ -93,6 +94,7 @@ def create_source(
         scope=scope,
         excluded_paths=normalize_excluded_paths(excluded_paths),
         max_pages=pages,
+        stay_under_start_path=stay_under_start_path and scope == "site",
         enabled=True,
     )
     try:
@@ -218,6 +220,7 @@ def source_summary(session: Session, source: Source, settings: Settings) -> dict
         "scope": source.scope,
         "excluded_paths": source.excluded_paths or [],
         "max_pages": source.max_pages,
+        "stay_under_start_path": source.stay_under_start_path,
         "enabled": source.enabled,
         "deleted": source.deleted_at is not None,
         "created_at": source.created_at.isoformat() if source.created_at else None,

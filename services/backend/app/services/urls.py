@@ -218,6 +218,23 @@ def has_unsupported_extension(path: str) -> bool:
     return ext in UNSUPPORTED_EXTENSIONS
 
 
+def start_path_prefix(url: str) -> str:
+    """The path boundary for "stay under the starting path": the start URL's path without a
+    trailing slash, or its folder when the last segment is a file (e.g. /events/index.html).
+    An empty string means the whole host."""
+    path = urlsplit(url).path or "/"
+    if not path.endswith("/") and posixpath.splitext(posixpath.basename(path))[1]:
+        path = posixpath.dirname(path)
+    return path.rstrip("/")
+
+
+def path_is_under(path: str, prefix: str) -> bool:
+    """Whole-segment prefix match: /kalendar covers /kalendar and /kalendar/x, not /kalendarium."""
+    if not prefix:
+        return True
+    return path == prefix or path.startswith(prefix + "/")
+
+
 @dataclass
 class CrawlScope:
     """Decides whether a discovered link is crawled, skipped (with a reason) or out of scope."""
@@ -227,6 +244,8 @@ class CrawlScope:
     scope: str  # "page" | "site"
     excluded_paths: list[str] = field(default_factory=list)
     query_variant_cap: int = 5
+    # None: the whole host. Otherwise only paths under this prefix ("" also means the whole host).
+    path_prefix: str | None = None
     _query_variants: dict[str, set[str]] = field(default_factory=dict)
 
     def same_origin(self, url: str) -> bool:
@@ -238,6 +257,8 @@ class CrawlScope:
         parts = urlsplit(url)
         if not self.same_origin(url):
             return "out_of_scope", "OFF_HOST"
+        if self.path_prefix is not None and not path_is_under(parts.path or "/", self.path_prefix):
+            return "out_of_scope", "OUTSIDE_START_PATH"
         if path_is_excluded(parts.path, self.excluded_paths):
             return "skip", "EXCLUDED_PATH"
         if has_unsupported_extension(parts.path):

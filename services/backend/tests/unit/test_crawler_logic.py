@@ -265,3 +265,46 @@ def test_repeated_lines_removed_except_on_seed():
 def test_repeated_line_removal_needs_enough_pages():
     pages = {f"p{i}": "# X\nShared line here." for i in range(3)}
     assert remove_repeated_lines(pages, keep_key="p0") == pages
+
+
+def events_site():
+    """A home page and a calendar section that links back to the rest of the site."""
+    nav = [f"{BASE}/", f"{BASE}/news", f"{BASE}/events-archive", "https://example.org/partner"]
+    return {
+        f"{BASE}/": result(f"{BASE}/", "# Home", links=nav + [f"{BASE}/events"], title="Home"),
+        f"{BASE}/news": result(f"{BASE}/news", "# News", links=nav, title="News"),
+        f"{BASE}/events-archive": result(f"{BASE}/events-archive", "# Archive", title="Archive"),
+        f"{BASE}/events": result(
+            f"{BASE}/events", "# Events\nAdvent fair.",
+            links=nav + [f"{BASE}/events/advent", f"{BASE}/events/concert"], title="Events",
+        ),
+        f"{BASE}/events/advent": result(f"{BASE}/events/advent", "# Advent fair\nDaily.", links=nav, title="Advent"),
+        f"{BASE}/events/concert": result(f"{BASE}/events/concert", "# Concert\nFriday.", links=nav, title="Concert"),
+        f"{BASE}/old-events": result(
+            f"{BASE}/old-events", "# Events\nAdvent fair.", final_url=f"{BASE}/events",
+            links=nav + [f"{BASE}/events/advent"], title="Events",
+        ),
+    }
+
+
+async def test_whole_site_scope_leaves_the_start_path_by_default():
+    _, fetcher, _ = await crawl(events_site(), seed_url=f"{BASE}/events")
+    assert f"{BASE}/" in fetcher.calls and f"{BASE}/news" in fetcher.calls
+
+
+async def test_stay_under_start_path_only_follows_links_below_it():
+    summary, fetcher, _ = await crawl(events_site(), seed_url=f"{BASE}/events", stay_under_start_path=True)
+    assert sorted(fetcher.calls) == [f"{BASE}/events", f"{BASE}/events/advent", f"{BASE}/events/concert"]
+    assert summary.counters["imported"] == 3
+    # Outside links are neither fetched nor stored as skipped pages; they are only counted.
+    assert set(by_url(summary)) == set(fetcher.calls)
+    assert summary.coverage["start_path"] == "/events"
+    assert summary.coverage["outside_start_path"] == 3  # /, /news, /events-archive (segment-aware)
+    assert summary.coverage["external_hosts_linked"] == ["example.org"]
+
+
+async def test_stay_under_start_path_follows_a_start_page_redirect():
+    summary, fetcher, _ = await crawl(events_site(), seed_url=f"{BASE}/old-events", stay_under_start_path=True)
+    assert f"{BASE}/events/advent" in fetcher.calls
+    assert f"{BASE}/news" not in fetcher.calls
+    assert summary.coverage["start_path"] == "/events"

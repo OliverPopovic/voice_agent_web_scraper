@@ -188,6 +188,7 @@ def _prepare(job_id: uuid.UUID, worker_id: str, settings: Settings) -> PreparedJ
             scope=source.scope,
             excluded_paths=list(source.excluded_paths or []),
             max_pages=min(source.max_pages, HARD_MAX_PAGES),
+            stay_under_start_path=source.stay_under_start_path,
             max_depth=settings.crawl_max_depth if source.scope == "site" else 0,
             concurrency=settings.crawl_concurrency,
             min_interval_seconds=settings.crawl_min_page_interval_seconds,

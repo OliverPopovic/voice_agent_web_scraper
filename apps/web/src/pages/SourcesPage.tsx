@@ -68,6 +68,7 @@ function AddSourceForm({ agentId }: { agentId: string | undefined }) {
   const [scope, setScope] = useState<"site" | "page">("site");
   const [excluded, setExcluded] = useState("");
   const [maxPages, setMaxPages] = useState(30);
+  const [stayUnderPath, setStayUnderPath] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
   const hardLimit = status.data?.crawl.max_pages_hard_limit ?? 250;
@@ -84,6 +85,7 @@ function AddSourceForm({ agentId }: { agentId: string | undefined }) {
         scope,
         excluded_paths: excluded.split(/\r?\n/).map((line) => line.trim()).filter(Boolean),
         max_pages: scope === "page" ? 1 : maxPages,
+        stay_under_start_path: scope === "site" && stayUnderPath,
       },
       {
         onSuccess: (result) => {
@@ -92,6 +94,7 @@ function AddSourceForm({ agentId }: { agentId: string | undefined }) {
             setName("");
             setUrl("");
             setExcluded("");
+            setStayUnderPath(false);
           }
         },
       },
@@ -130,6 +133,16 @@ function AddSourceForm({ agentId }: { agentId: string | undefined }) {
           </label>
           <label>
             <input type="radio" name="scope" checked={scope === "page"} onChange={() => setScope("page")} /> Single page
+          </label>
+          <label>
+            <input
+              type="checkbox"
+              checked={scope === "site" && stayUnderPath}
+              disabled={scope === "page"}
+              onChange={(e) => setStayUnderPath(e.target.checked)}
+            />{" "}
+            Stay under the starting path{" "}
+            <span className="hint">Only follow links below the URL's path, e.g. https://split.hr/kalendar covers /kalendar/…</span>
           </label>
         </fieldset>
         <div className="grid-2">

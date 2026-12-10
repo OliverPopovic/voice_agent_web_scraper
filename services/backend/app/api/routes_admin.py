@@ -53,6 +53,7 @@ def create_source(agent_id: uuid.UUID, body: SourceCreate, session: Session = De
         scope=body.scope,
         excluded_paths=body.excluded_paths,
         max_pages=body.max_pages,
+        stay_under_start_path=body.stay_under_start_path,
     )
     payload = {
         "source_id": str(result.source.id),

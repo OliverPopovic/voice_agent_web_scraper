@@ -53,6 +53,7 @@ function source(overrides: Partial<SourceSummary> = {}): SourceSummary {
     scope: "site",
     excluded_paths: [],
     max_pages: 30,
+    stay_under_start_path: false,
     enabled: true,
     deleted: false,
     created_at: null,

@@ -62,7 +62,7 @@ with `status: "insufficient_evidence"`.
 | Method & path | Description |
 |---|---|
 | `GET /agents` | Seeded agents |
-| `POST /agents/{agent_id}/sources` | Body `{name, url, scope: "page"\|"site", excluded_paths: [], max_pages?: 1-250}`. **202** `{source_id, job_id, existing: false}`. Same agent + normalized URL + scope as a non-deleted source → **200** `{…, existing: true}` with its latest job. `max_pages` is an addition (default `CRAWL_MAX_PAGES`; `page` scope always 1). |
+| `POST /agents/{agent_id}/sources` | Body `{name, url, scope: "page"\|"site", excluded_paths: [], max_pages?: 1-250, stay_under_start_path?: false}`. **202** `{source_id, job_id, existing: false}`. Same agent + normalized URL + scope as a non-deleted source → **200** `{…, existing: true}` with its latest job. `max_pages` is an addition (default `CRAWL_MAX_PAGES`; `page` scope always 1). `stay_under_start_path` (addition, `site` scope only) follows only links whose path is the start URL's path or below it, matched on whole segments (`/kalendar` covers `/kalendar/…`, not `/kalendarium`); a file-like start URL uses its folder, and a start-page redirect moves the boundary to where it landed. The version's coverage then reports `start_path` and `outside_start_path` (links not followed). |
 | `GET /agents/{agent_id}/sources` | Paginated source summaries: `active_version` and `latest_job` reported separately |
 | `GET /sources/{source_id}` | Source summary (404 once deleted) |
 | `PATCH /sources/{source_id}` | `{name?, enabled?}`. URL/scope cannot change (create a new source) |

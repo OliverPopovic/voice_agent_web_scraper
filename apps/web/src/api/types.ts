@@ -110,6 +110,7 @@ export interface SourceSummary {
   scope: "page" | "site";
   excluded_paths: string[];
   max_pages: number;
+  stay_under_start_path: boolean;
   enabled: boolean;
   deleted: boolean;
   created_at: string | null;

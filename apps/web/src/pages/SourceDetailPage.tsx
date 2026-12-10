@@ -40,7 +40,7 @@ export function SourceDetailPage() {
           <SourceActions source={data} showInspect={false} onDeleted={() => navigate("/admin/sources")} />
         </div>
         <p className="small muted">
-          {data.normalized_url} · {data.scope === "site" ? "whole site" : "single page"} · max {data.max_pages} pages
+          {data.normalized_url} · {data.scope === "page" ? "single page" : data.stay_under_start_path ? "under the starting path" : "whole site"} · max {data.max_pages} pages
           {data.excluded_paths.length ? ` · excluded: ${data.excluded_paths.join(", ")}` : ""}
         </p>
         {data.active_version ? (

@@ -7,6 +7,8 @@ from app.services.urls import (
     is_public_address,
     normalize_excluded_paths,
     normalize_url,
+    path_is_under,
+    start_path_prefix,
 )
 
 ALLOWED = {"clinic.fixture.test"}
@@ -164,3 +166,42 @@ def test_query_variant_cap_stops_parameter_traps():
     assert scope.classify("http://clinic.fixture.test/news?page=1")[0] == "crawl"  # already admitted
     assert scope.classify("http://clinic.fixture.test/news?page=3") == ("skip", "QUERY_VARIANT_CAP")
     assert scope.classify("http://clinic.fixture.test/news") == ("crawl", None)  # no query is not a variant
+
+
+@pytest.mark.parametrize(
+    ("url", "prefix"),
+    [
+        ("https://split.hr/kalendar", "/kalendar"),
+        ("https://split.hr/kalendar/", "/kalendar"),
+        ("https://split.hr/hr/kalendar/dogadanja", "/hr/kalendar/dogadanja"),
+        ("https://example.test/events/index.html", "/events"),
+        ("https://example.test/page.aspx?id=3", ""),
+        ("https://example.test/", ""),
+        ("https://example.test", ""),
+    ],
+)
+def test_start_path_prefix(url, prefix):
+    assert start_path_prefix(url) == prefix
+
+
+def test_path_is_under_matches_whole_segments():
+    assert path_is_under("/kalendar", "/kalendar")
+    assert path_is_under("/kalendar/", "/kalendar")
+    assert path_is_under("/kalendar/2026/advent", "/kalendar")
+    assert not path_is_under("/kalendarium", "/kalendar")
+    assert not path_is_under("/", "/kalendar")
+    assert not path_is_under("/vijesti/kalendar", "/kalendar")
+    assert path_is_under("/anything", "")
+
+
+def test_scope_with_start_path_keeps_links_under_it():
+    scope = CrawlScope(
+        seed_url="https://split.hr/kalendar", hostname="split.hr", scope="site",
+        excluded_paths=["/kalendar/arhiva"], path_prefix="/kalendar",
+    )
+    assert scope.classify("https://split.hr/kalendar/dogadjaj-1") == ("crawl", None)
+    assert scope.classify("https://split.hr/kalendar?page=2") == ("crawl", None)
+    assert scope.classify("https://split.hr/") == ("out_of_scope", "OUTSIDE_START_PATH")
+    assert scope.classify("https://split.hr/vijesti/x") == ("out_of_scope", "OUTSIDE_START_PATH")
+    assert scope.classify("https://split.hr/kalendar/arhiva/x") == ("skip", "EXCLUDED_PATH")
+    assert scope.classify("https://other.example/kalendar") == ("out_of_scope", "OFF_HOST")

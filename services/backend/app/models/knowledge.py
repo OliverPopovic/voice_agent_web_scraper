@@ -88,6 +88,7 @@ class Source(CreatedAtMixin, Base):
     scope: Mapped[str] = mapped_column(String(10), nullable=False)
     excluded_paths: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
     max_pages: Mapped[int] = mapped_column(Integer, nullable=False)
+    stay_under_start_path: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     active_version_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("source_versions.id", use_alter=True, name="fk_sources_active_version_id_source_versions")

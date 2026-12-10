@@ -15,6 +15,7 @@ class SourceCreate(BaseModel):
     scope: Literal["page", "site"] = "site"
     excluded_paths: list[str] = Field(default_factory=list, max_length=20)
     max_pages: int | None = Field(default=None, ge=1, le=HARD_MAX_PAGES)
+    stay_under_start_path: bool = False
 
     @field_validator("excluded_paths")
     @classmethod

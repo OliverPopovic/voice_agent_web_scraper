@@ -32,6 +32,16 @@ def test_create_source_returns_202_with_job_and_queues_it(client):
     assert source["latest_job"]["id"] == body["job_id"]
 
 
+def test_stay_under_start_path_is_stored_and_reported(client):
+    default = client.get(f"/api/v1/sources/{create(client).json()['source_id']}").json()
+    assert default["stay_under_start_path"] is False
+    body = create(client, url="http://clinic.fixture.test/services", stay_under_start_path=True).json()
+    assert client.get(f"/api/v1/sources/{body['source_id']}").json()["stay_under_start_path"] is True
+    # Meaningless for a single page: stored as off.
+    body = create(client, url="http://clinic.fixture.test/hours", scope="page", stay_under_start_path=True).json()
+    assert client.get(f"/api/v1/sources/{body['source_id']}").json()["stay_under_start_path"] is False
+
+
 def test_duplicate_create_returns_existing_source(client):
     first = create(client).json()
     second = create(client, url="http://CLINIC.fixture.test/#top", name="Other name")

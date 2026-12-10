@@ -22,7 +22,7 @@ from urllib.parse import urlsplit
 from app.providers.crawl4ai_fetcher import FetchResult
 from app.providers.robots import RobotsPolicy
 from app.services.extraction import content_hash, extract_page, meaningful_text, remove_repeated_lines
-from app.services.urls import CrawlScope, UrlRejected, normalize_url
+from app.services.urls import CrawlScope, UrlRejected, normalize_url, start_path_prefix
 
 FAILED_OUTCOMES = {"not_found", "transient_failed", "http_error", "empty", "oversize"}
 SKIPPED_OUTCOMES = {"skipped", "blocked"}
@@ -83,6 +83,8 @@ class CrawlConfig:
     # When the start page redirects between "example.org" and "www.example.org", crawl the final
     # host instead of failing. Only enabled together with CRAWL_ALLOW_ANY_PUBLIC_HOST.
     allow_www_sibling_redirect: bool = False
+    # Only follow links under the start URL's path (site scope). Follows a start-page redirect.
+    stay_under_start_path: bool = False
 
 
 @dataclass
@@ -221,6 +223,7 @@ class SiteCrawler:
             scope=config.scope,
             excluded_paths=config.excluded_paths,
             query_variant_cap=config.query_variant_cap,
+            path_prefix=start_path_prefix(config.seed_url) if config.stay_under_start_path else None,
         )
         self.limiter = HostRateLimiter(config.min_interval_seconds, clock, sleep)
         self.counters: dict[str, int] = {
@@ -232,6 +235,7 @@ class SiteCrawler:
         self.stored_keys: set[str] = set()
         self.attempted_urls: set[str] = set()
         self.external_hosts: set[str] = set()
+        self.outside_start_path: set[str] = set()
         self.truncated_recorded = 0
         self.admitted = 0  # pages admitted for fetching (the page cap counts these)
         self.host_switch: dict[str, str] | None = None
@@ -279,6 +283,9 @@ class SiteCrawler:
         except UrlRejected:
             return  # mailto:, javascript:, malformed — not part of the website
         decision, reason = self.scope.classify(url)
+        if reason == "OUTSIDE_START_PATH":
+            self.outside_start_path.add(url)
+            return
         if decision == "out_of_scope":
             host = urlsplit(url).hostname
             if host:
@@ -373,6 +380,9 @@ class SiteCrawler:
             return
 
         canonical = verdict.final_url or item.url
+        if item.depth == 0 and self.scope.path_prefix is not None:
+            # The start page redirected (e.g. /events -> /en/events): stay under where it landed.
+            self.scope.path_prefix = start_path_prefix(canonical)
         if result.canonical_href:
             try:
                 tagged = normalize_url(result.canonical_href, base=canonical)
@@ -478,6 +488,11 @@ class SiteCrawler:
         warnings = self._warnings()
         coverage = {
             "external_hosts_linked": sorted(self.external_hosts)[:50],
+            **(
+                {"start_path": self.scope.path_prefix or "/", "outside_start_path": len(self.outside_start_path)}
+                if self.scope.path_prefix is not None
+                else {}
+            ),
             "robots": self.robots.status,
             "truncated": dict(self.truncation),
             "duration_ms": int((self.clock() - started) * 1000),
