@@ -98,6 +98,24 @@ def _collect_links(result: Any, base_url: str) -> list[str]:
     return links
 
 
+_BODY_RE = re.compile(r"<body[\s>]", re.IGNORECASE)
+
+
+def needs_bodyless_refetch(result: FetchResult) -> bool:
+    """True for a navigation that reached the page but whose HTML snapshot has no <body>.
+
+    Network, timeout and egress failures are never refetched here; non-2xx responses and
+    non-HTML content are left to the normal classification.
+    """
+    if result.error_kind not in (None, "other") or result.egress_denied:
+        return False
+    if result.status_code is not None and not 200 <= result.status_code < 300:
+        return False
+    if result.content_type and "html" not in result.content_type.lower():
+        return False
+    return not _BODY_RE.search(result.html)
+
+
 MAX_BLOCKED_RECORDS = 100
 
 
@@ -212,6 +230,17 @@ class Crawl4AIFetcher:
         )
 
     async def fetch(self, url: str) -> FetchResult:
+        result = await self._fetch_once(url)
+        if needs_bodyless_refetch(result):
+            # Consent-popup removal can make a site reload itself on the first visit (e.g. a
+            # CookieScript banner), and the snapshot then catches the half-loaded document
+            # without a <body>. The consent cookie is set by then, so one refetch in the same
+            # browser returns the real page.
+            logger.info("refetching page whose snapshot had no <body>", extra={"url": url[:200]})
+            result = await self._fetch_once(url)
+        return result
+
+    async def _fetch_once(self, url: str) -> FetchResult:
         assert self._crawler is not None, "use Crawl4AIFetcher as an async context manager"
         started = time.perf_counter()
         try:
